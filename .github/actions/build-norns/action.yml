@@ -1,14 +1,20 @@
 name: 'Build norns'
 description: 'Build norns in the Raspberry Pi OS container'
+inputs:
+  command:
+    description: 'Shell command to run in the build container'
+    default: './waf configure --release && ./waf build --release'
 
 runs:
   using: "composite"
   steps:
     - name: Build norns for Raspberry Pi OS
       shell: bash
+      env:
+        NORNS_BUILD_COMMAND: ${{ inputs.command }}
       run: |
         docker buildx build --load --platform linux/arm/v8 --tag verdandi-norns-ci .
         # Match the runner's IDs so it owns the products written to the workspace.
         docker run --rm --platform linux/arm/v8 \
           --user "$(id -u):$(id -g)" --env HOME=/tmp \
-          --volume "$GITHUB_WORKSPACE:/norns-build" verdandi-norns-ci
+          --volume "$GITHUB_WORKSPACE:/norns-build" verdandi-norns-ci "$NORNS_BUILD_COMMAND"
