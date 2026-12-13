@@ -16,8 +16,6 @@ jobs:
           submodules: recursive
       - id: build
         uses: ./.github/actions/build-norns
-        with:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
   lint-lua:
     runs-on: ubuntu-latest

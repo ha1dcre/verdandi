@@ -1,24 +1,14 @@
 name: 'Build norns'
-description: 'Build norns in a dev container'
-inputs:
-  GITHUB_TOKEN:
-    description: 'GitHub token for GHCR access'
-    required: true
+description: 'Build norns in the Raspberry Pi OS container'
 
 runs:
   using: "composite"
   steps:
-    - name: Login to GitHub Container Registry
-      uses: docker/login-action@v4
-      with:
-        registry: ghcr.io
-        username: ${{ github.repository_owner }}
-        password: ${{ inputs.GITHUB_TOKEN }}
-    - name: Build inside dev container and update GHCR
-      uses: devcontainers/ci@v0.3
-      with:
-        imageName: ghcr.io/monome/norns-ci
-        cacheFrom: ghcr.io/monome/norns-ci
-        # a fork cannot write monome's image; build only
-        push: never
-        runCmd: ./waf configure --release && ./waf build --release
+    - name: Build norns for Raspberry Pi OS
+      shell: bash
+      run: |
+        docker buildx build --load --platform linux/arm/v8 --tag verdandi-norns-ci .
+        # Match the runner's IDs so it owns the products written to the workspace.
+        docker run --rm --platform linux/arm/v8 \
+          --user "$(id -u):$(id -g)" --env HOME=/tmp \
+          --volume "$GITHUB_WORKSPACE:/norns-build" verdandi-norns-ci
