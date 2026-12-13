@@ -8,6 +8,10 @@ inputs:
 runs:
   using: "composite"
   steps:
+    - name: Enable 32-bit ARM emulation on the runner
+      uses: docker/setup-qemu-action@v4
+      with:
+        platforms: arm
     - name: Build norns for Raspberry Pi OS
       shell: bash
       env:
