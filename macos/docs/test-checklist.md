@@ -11,6 +11,13 @@ does not, send the logs: `~/norns/norns.log`, `sclang.log`, `jackd.log`, `auv3_b
       has no right-click > Open for this any more). if it says "damaged":
       `xattr -dr com.apple.quarantine /Applications/Verdandi.app`
 - [ ] allow the microphone; Verdandi shows the norns screen, the HOME menu reacts to K2/K3 (2, 3, return, esc)
+- [ ] With speakers muted, check a fresh start and an upgrade from the old MIC default.
+      Both start OFF. Record the output while launching with OFF, SYS and APP. A test signal
+      at the physical input should never appear, including during SYSTEM > RESTART.
+- [ ] Select MIC, turn MIX monitor down to silence and restart. MIC returns without an initial
+      burst. Raise monitor slowly on headphones and verify mono and stereo inputs.
+- [ ] Leave a static page behind another app for 16 minutes. Return, then minimize and restore
+      the window. The page remains visible and the controls and a running script still redraw.
 - [ ] SELECT a script (awake, then something with an engine: passersby, cranes): it plays
 - [ ] MIC > SYS: play a video in the browser, allow "record audio from other apps"; the video
       plays on as before, once (not doubled), and MIX: in moves; TAPE: record a few seconds, the

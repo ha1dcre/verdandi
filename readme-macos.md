@@ -131,8 +131,8 @@ every key/enc event norns receives (`sdl_bridge_show_control`, also called by th
 path in lua).
 
 buttons above the device (not on the hardware): the menu pages (`EVENT_WINDOW_BUTTON` ->
-`_norns.window_button` in `lua/core/menu.lua`), MIC (unplugs system:capture from
-crone:input_1/2 through jack_disconnect, kept in `~/norns/.mic-off`), GRID, ARC, KEYS, CROW,
+`_norns.window_button` in `lua/core/menu.lua`), MIC (uses matron's JACK client to switch
+capture, kept in `~/norns/.norns-input` with `~/norns/.mic-off` for older builds), GRID, ARC, KEYS, CROW,
 MAIDEN, MANUAL (`macos/manual/manual.html`; opened by `open_url.c`, http(s) and paths only).
 opening a device window lays all windows out to fit the screen (`arrange_windows`).
 
@@ -169,7 +169,10 @@ what other apps drag (file promises, audio data on the pasteboard) is taken by d
 dust/audio, removed again; files in temporary folders and caches are copied, not linked.
 
 input: the MIC button goes MIC > SYS > OFF (lua/core/menu.lua `_menu.set_input`; APP: one app
-from Devices > Audio Input). MIC plugs system:capture into crone:input_1/2; SYS and APP run
+from Devices > Audio Input). crone starts with capture disconnected and monitoring at zero
+until Lua applies the mix. MIC plugs system:capture into crone:input_1/2 only when explicitly
+selected or saved. a missing selection starts OFF, including on upgrade from implicit MIC.
+SYS and APP run
 `macos/app_input.m` through `_norns.app_input` (`app_audio.m`), a jack client that taps every
 app but norns' own processes (`--system`) or the chosen one (Core Audio process tap, the apps
 not muted) through a private aggregate device and plays it into crone:input_1/2. meanwhile

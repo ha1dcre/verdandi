@@ -63,7 +63,10 @@ int crone_main() {
     sc->start();
 
     cout << "connecting ports... " << endl;
+#ifndef __APPLE__
+    // On macOS only the input selector may connect physical capture (lua/core/menu.lua).
     m->connectAdcPorts();
+#endif
     m->connectDacPorts();
     m->connect<2, 2>(sc.get(), MixerClient::SinkCut, SoftcutClient::SourceAdc);
     sc->connect<6, 6>(m.get(), 0, MixerClient::SourceCut);

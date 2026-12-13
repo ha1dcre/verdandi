@@ -14,7 +14,7 @@ static void (*item_cb)(int id) = NULL;
 static void (*import_cb)(const char *path, int mode) = NULL;
 static void (*note_cb)(const char *text) = NULL;
 static void (*input_cb)(const char *mode, const char *bundle, const char *name) = NULL;
-static int input_now = MAC_INPUT_MIC;
+static int input_now = MAC_INPUT_OFF;
 
 static void note(NSString *text) {
     if (note_cb != NULL) {
