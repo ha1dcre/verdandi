@@ -39,8 +39,6 @@ jobs:
         submodules: recursive
     - id: build
       uses: ./.github/actions/build-norns
-      with:
-        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     - name: Pack release archive
       run: update/pack.sh "$RELEASE_NAME" "$MAIDEN_TAG"
       env:
