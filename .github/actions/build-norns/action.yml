@@ -13,7 +13,8 @@ runs:
       env:
         NORNS_BUILD_COMMAND: ${{ inputs.command }}
       run: |
-        docker buildx build --load --platform linux/arm/v8 --tag verdandi-norns-ci .
+        docker buildx build --load --platform linux/arm/v8 \
+          --cache-from ghcr.io/monome/norns-ci:latest --tag verdandi-norns-ci .
         # Match the runner's IDs so it owns the products written to the workspace.
         docker run --rm --platform linux/arm/v8 \
           --user "$(id -u):$(id -g)" --env HOME=/tmp \
