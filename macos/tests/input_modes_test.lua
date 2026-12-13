@@ -26,37 +26,41 @@ local function exists(p)
   return f ~= nil
 end
 
--- jack: the mac's input (system:capture_1/2) plugged into crone:input_1/2, as jack_lsp -c
--- lists it (each port, its connections indented below); execute() changes it
-local links
-local function jack_lsp()
-  local out = {"system:capture_1", "system:capture_2"}
-  for _, port in ipairs({"crone:input_1", "crone:input_2", "crone:input_3"}) do
-    table.insert(out, port)
-    for _, l in ipairs(links) do
-      if l == port then table.insert(out, "   system:capture_" .. port:sub(-1)) end
-    end
-  end
-  return table.concat(out, "\n") .. "\n"
-end
-
-local calls
-local function setup(with_apps)
-  links = {"crone:input_1", "crone:input_2"}
-  calls = {exec = {}, app = {}, shown = {}}
-  util = {
-    os_capture = function(cmd) return cmd == "jack_lsp -c" and jack_lsp() or "" end,
-    file_exists = exists,
-  }
+-- Crone starts with no capture routes. Count even transient connections.
+package.path = "lua/?.lua;lua/core/?.lua;lua/lib/?.lua;" .. package.path
+local links, calls
+local function setup(with_apps, mono)
+  links = {}
+  calls = {capture = 0, app = {}, shown = {}}
+  util = {file_exists = exists}
   _norns = {
-    execute = function(cmd)
-      table.insert(calls.exec, cmd)
-      local op, _, dst = cmd:match("^(%S+) (%S+) (%S+)$")
-      if op == "jack_disconnect" then
-        for i, l in ipairs(links) do if l == dst then table.remove(links, i) break end end
-      elseif op == "jack_connect" then
-        table.insert(links, dst)
+    audio_get_input_ports = function() return {"crone:input_1", "crone:input_2"} end,
+    audio_get_output_ports = function()
+      if mono then return {"system:capture_1"} end
+      return {"system:capture_1", "system:capture_2"}
+    end,
+    audio_get_port_connections = function(dst)
+      local peers = {}
+      for _, pair in ipairs(links) do
+        if pair[2] == dst then table.insert(peers, pair[1]) end
       end
+      return peers
+    end,
+    audio_disconnect = function(a, b)
+      for i, pair in ipairs(links) do
+        if (pair[1] == a and pair[2] == b) or (pair[1] == b and pair[2] == a) then
+          table.remove(links, i)
+          return true
+        end
+      end
+      return false
+    end,
+    audio_connect = function(src, dst)
+      if src:match("^system:capture_") then
+        calls.capture = calls.capture + 1
+        table.insert(links, {src, dst})
+      end
+      return true
     end,
     show_control = function(kind, n) if kind == 4 then table.insert(calls.shown, n) end end,
   }
@@ -64,6 +68,7 @@ local function setup(with_apps)
     _norns.app_input = function(target, label) table.insert(calls.app, {target = target, label = label}) end
     _norns.monitor_out = function(on) calls.monitor = on end
   end
+  audio = dofile("lua/core/audio.lua")
   _menu = {}
   load(block)()
 end
@@ -73,7 +78,17 @@ local function last_shown() return calls.shown[#calls.shown] end
 
 -- the button: MIC > SYS > OFF > MIC
 setup(true)
-check(_menu.input == "mic" and _menu.mic_live, "starts on the mac's input")
+_menu.check_mic()
+audio.routing_default()
+check(_menu.input == "off" and not _menu.mic_live and calls.capture == 0, "missing settings stay off")
+_menu.next_input()
+check(_menu.input == "mic" and _menu.mic_live and #links == 2, "explicit MIC opens capture")
+check(links[1][1] == "system:capture_1" and links[2][1] == "system:capture_2", "stereo input")
+check(not audio.routing_is_altered(), "MIC is not a script routing change")
+audio.system_disconnect()
+check(#links == 0, "system_disconnect removes MIC routes")
+audio.system_connect()
+check(#links == 2, "system_connect restores MIC when selected")
 _menu.next_input()
 check(_menu.input == "system", "MIC > SYS")
 check(last_app().target == "system" and last_app().label:match("system audio"), "every app tapped, and said so")
@@ -126,12 +141,16 @@ check(_menu.input == "system" and #links == 0 and last_app().target == "system" 
 check(calls.monitor == false, "and the monitor to TAPE only, also after a restart")
 _menu.check_mic()
 check(#calls.app == 1, "checked once")
+audio.routing_default()
+check(calls.capture == 0, "SYS never opens capture, even on a routing reset")
 -- after an app: that app
 _norns.input_chosen("app", "com.google.Chrome", "Google Chrome")
 setup(true)
 _menu.check_mic()
 check(_menu.input == "app" and last_app().target == "com.google.Chrome" and last_app().label == "Google Chrome",
   "starts with the app")
+audio.routing_default()
+check(calls.capture == 0, "APP never opens capture")
 -- after OFF: off, quietly, nothing kept for an app
 _menu.next_input()
 check(_menu.input == "off" and not exists(kept), "OFF forgets the app")
@@ -139,13 +158,26 @@ setup(true)
 check(exists(mic_off), "kept off")
 _menu.check_mic()
 check(_menu.input == "off" and #links == 0 and last_app().label == nil and last_shown() == 0, "starts off, no note")
--- after MIC: mic, nothing kept
+audio.routing_default()
+check(calls.capture == 0, "OFF never opens capture")
+-- after MIC: the explicit choice survives restart with a mono input
 _menu.next_input()
-check(not exists(kept) and not exists(mic_off), "MIC keeps nothing")
+check(exists(kept) and not exists(mic_off), "MIC is remembered")
+setup(true, true)
+_menu.check_mic()
+check(_menu.input == "mic" and #links == 2, "saved MIC restores both channels")
+audio.routing_default()
+check(#links == 2 and links[1][1] == "system:capture_1" and links[2][1] == "system:capture_1"
+  and links[2][2] == "crone:input_2", "mono still feeds both sides after a reset")
+table.insert(links, {"auv3:out_1", "crone:input_1"})
+_menu.set_mic(false)
+check(#links == 1 and links[1][1] == "auv3:out_1", "switching off leaves other clients alone")
+_menu.set_mic(true)
 
 -- no app tapping here: MIC > OFF > MIC
 os.remove(mic_off)
 setup(false)
+_menu.check_mic()
 _menu.next_input()
 check(_menu.input == "off", "without app input MIC > OFF")
 _menu.next_input()
@@ -153,6 +185,16 @@ check(_menu.input == "mic", "OFF > MIC")
 _norns.input_chosen("system", "", "")
 check(_menu.input == "off", "all apps without app input: off")
 
+local f = assert(io.open(kept, "w"))
+f:write("bad mode\n")
+f:close()
+setup(true)
+_menu.check_mic()
+check(calls.capture == 0 and _menu.input == "off", "corrupt mode falls back to off")
+_norns.show_control = nil
+audio = dofile("lua/core/audio.lua")
+audio.system_connect()
+check(calls.capture == 2, "hardware retains default system capture")
 os.remove(mic_off)
 os.remove(kept)
 print(fails == 0 and "input modes: all scenarios pass" or (fails .. " failures"))

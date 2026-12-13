@@ -60,7 +60,7 @@ nav_vanish.event = function()
   if _menu.mode == true then _menu.redraw() end
   nav_vanish:stop()
 end
--- screen.lua has metro[35] for screensaver
+-- screen.lua has metro[36] for screensaver
 
 -- FIXME: get rid of norns.menu -- just put stuff in _menu
 -- assigns key/enc/screen handlers after user script has loaded
@@ -181,13 +181,12 @@ end
 -- unplugged and plugged back in, so loud speakers cannot feed back into the microphone; the
 -- apps are tapped by the window (_norns.app_input), and still play directly: their monitor
 -- goes to TAPE only (_norns.monitor_out). the button goes MIC > SYS > OFF.
--- the choice is kept for the next start: ~/.mic-off unless it was "mic", ~/.norns-input for
--- "system" and "app" (with the app)
-_menu.input = "mic"
-_menu.mic_live = true -- the Mac's own input reaches norns
+-- A missing setting used to mean MIC, even on first launch. Require an explicit
+-- choice in ~/.norns-input. Keep ~/.mic-off for older builds.
+_menu.input = "off"
+_menu.mic_live = false
 local MIC_OFF = "/home/we/.mic-off"
 local INPUT_KEPT = "/home/we/.norns-input"
-local mic_links = {}
 local mic_checked = false
 local INPUT_SHOWN = {off = 0, mic = 1, system = 2, app = 3}
 local INPUT_LABEL = {off = "off", mic = "mic / interface", system = "all apps (system audio)"}
@@ -196,39 +195,13 @@ local function show_input()
   if _norns.show_control then _norns.show_control(4, INPUT_SHOWN[_menu.input] or 0, 0) end
 end
 
--- the system:capture -> crone:input_1/2 connections, from jack_lsp -c
-local function capture_links()
-  local links, port = {}, nil
-  for line in (util.os_capture("jack_lsp -c", true) or ""):gmatch("[^\n]+") do
-    local peer = line:match("^%s+(%S+)")
-    if peer == nil then
-      port = line:match("^(%S+)")
-    elseif port and port:match("^crone:input_[12]$") and peer:match("^system:capture_%d+$") then
-      table.insert(links, {peer, port})
-    end
-  end
-  return links
-end
-
-local function set_capture(live)
-  if live then
-    for _, l in ipairs(mic_links) do _norns.execute("jack_connect " .. l[1] .. " " .. l[2]) end
-    mic_links = {}
-  else
-    for _, l in ipairs(capture_links()) do
-      _norns.execute("jack_disconnect " .. l[1] .. " " .. l[2])
-      table.insert(mic_links, l)
-    end
-  end
-  _menu.mic_live = live
-end
-
 -- mode "mic", "system", "app" (bundle id and name of the app) or "off"; quiet: no note on
 -- the device
 function _menu.set_input(mode, bundle, name, quiet)
   if (mode == "system" or mode == "app") and not _norns.app_input then mode = "off" end
   if mode == "app" and not bundle then mode = "off" end
-  set_capture(mode == "mic")
+  if mode == "mic" then audio.connect_capture() else audio.disconnect_capture() end
+  _menu.mic_live = mode == "mic"
   -- other apps keep playing: the monitor of them goes to TAPE only, not heard a second time
   if _norns.monitor_out then _norns.monitor_out(mode ~= "system" and mode ~= "app") end
   if _norns.app_input then
@@ -248,7 +221,7 @@ function _menu.set_input(mode, bundle, name, quiet)
     local f = io.open(MIC_OFF, "w")
     if f then f:close() end
   end
-  if mode == "system" or mode == "app" then
+  if mode == "mic" or mode == "system" or mode == "app" then
     local f = io.open(INPUT_KEPT, "w")
     if f then
       f:write(mode, "\n", bundle or "", "\n", name or "", "\n")
@@ -283,7 +256,7 @@ function _menu.next_input()
   _menu.set_input(mode)
 end
 
--- when norns is up (crone has connected the input again): take it off if it was off
+-- Crone starts disconnected. Never briefly enable MIC while restoring another source.
 function _menu.check_mic()
   if mic_checked or not _norns.show_control then return end
   mic_checked = true
@@ -291,13 +264,17 @@ function _menu.check_mic()
   if f then
     local mode, bundle, name = f:read("l"), f:read("l"), f:read("l")
     f:close()
+    if mode == "mic" and not util.file_exists(MIC_OFF) then
+      _menu.set_input("mic", nil, nil, true)
+      return
+    end
     if mode == "system" or (mode == "app" and bundle and bundle ~= "") then
       -- said on the device
       _menu.set_input(mode, bundle ~= "" and bundle or nil, name ~= "" and name or nil)
       return
     end
   end
-  if util.file_exists(MIC_OFF) then _menu.set_input("off", nil, nil, true) else show_input() end
+  _menu.set_input("off", nil, nil, true)
 end
 hook.system_post_startup:register("menu-mic", _menu.check_mic)
 

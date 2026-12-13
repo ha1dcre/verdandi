@@ -2240,7 +2240,7 @@ void sdl_bridge_init(void) {
     main_thread = pthread_self();
     window_keys_init(&keys);
     // until lua says otherwise (lua/core/menu.lua, MIC)
-    skin.input = SKIN_INPUT_MIC;
+    skin.input = SKIN_INPUT_OFF;
     // keep default SIGINT/SIGTERM behaviour (terminate), as on linux; SDL would otherwise
     // swallow them as SDL_QUIT
     SDL_SetHint(SDL_HINT_NO_SIGNAL_HANDLERS, "1");
@@ -2516,7 +2516,8 @@ void sdl_bridge_run(void) {
             if (e == SDL_WINDOWEVENT_CLOSE) {
                 // with a device window open, closing the norns window is no SDL_QUIT
                 event_post(event_data_new(EVENT_QUIT));
-            } else if (repaint) {
+            } else if (repaint || e == SDL_WINDOWEVENT_RESTORED || e == SDL_WINDOWEVENT_FOCUS_GAINED) {
+                // A static script may never submit another frame after being hidden.
                 redraw(true);
             } else if (e == SDL_WINDOWEVENT_LEAVE && held_key == 0 && drag_enc == 0) {
                 set_hover(SKIN_NONE);

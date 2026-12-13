@@ -394,11 +394,37 @@ Audio.default_supercollider_routes = {
 
 --- default audio connections for system (hardware)
 Audio.default_system_routes = {
-  ["system:capture_1"] = "crone:input_1",
-  ["system:capture_2"] = "crone:input_2",
   ["crone:output_1"]   = "system:playback_1",
   ["crone:output_2"]   = "system:playback_2",
 }
+
+-- On macOS the MIC switch owns capture, including after a script resets routing.
+local input_selector = _norns.show_control ~= nil
+if not input_selector then
+  Audio.default_system_routes["system:capture_1"] = "crone:input_1"
+  Audio.default_system_routes["system:capture_2"] = "crone:input_2"
+end
+
+-- A mono Mac microphone feeds both channels. The switch is a system setting,
+-- so changing it must not flag the script as having modified its routing.
+function Audio.connect_capture()
+  local ports = {}
+  for _, name in ipairs(_norns.audio_get_output_ports()) do ports[name] = true end
+  if not ports["system:capture_1"] then return end
+  local right = ports["system:capture_2"] and "system:capture_2" or "system:capture_1"
+  _norns.audio_connect("system:capture_1", "crone:input_1")
+  _norns.audio_connect(right, "crone:input_2")
+end
+
+-- Use matron's JACK client synchronously. Leave the AU and app tap alone.
+function Audio.disconnect_capture()
+  for ch = 1, 2 do
+    local port = "crone:input_" .. ch
+    for _, peer in ipairs(_norns.audio_get_port_connections(port)) do
+      if peer:match("^system:capture_%d+$") then _norns.audio_disconnect(peer, port) end
+    end
+  end
+end
 
 Audio._default_routing_altered = false
 
@@ -522,11 +548,13 @@ end
 --- establish with default connections for system (hardware) input and output
 Audio.system_connect = function()
   Audio.routing_connect(Audio.default_system_routes)
+  if input_selector and _menu and _menu.mic_live then Audio.connect_capture() end
 end
 
 --- remove default connections for system (hardware) input and output
 Audio.system_disconnect = function()
   Audio.routing_disconnect(Audio.default_system_routes)
+  if input_selector then Audio.disconnect_capture() end
 end
 
 --- establish with default connections for supercollider input and output
