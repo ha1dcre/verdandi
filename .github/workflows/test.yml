@@ -28,20 +28,10 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-waf-build-
 
-      - name: Login to GitHub Container Registry
-        uses: docker/login-action@v2 
+      - name: Run C and C++ tests in the Raspberry Pi OS container
+        uses: ./.github/actions/build-norns
         with:
-          registry: ghcr.io
-          username: ${{ github.repository_owner }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Pre-build dev container image and run tests inside dev container
-        uses: devcontainers/ci@v0.3
-        with:
-          imageName: ghcr.io/monome/norns-ci
-          cacheFrom: ghcr.io/monome/norns-ci
-          push: never
-          runCmd: ./waf configure && sh ./test.sh
+          command: ./waf configure && sh ./test.sh
 
   test-lua:
     runs-on: ubuntu-latest
