@@ -76,6 +76,8 @@ Crone {
 	}
 
 	*finishBoot {
+		var startupSoundOff = ("HOME".getenv ? "/home/we") +/+ "dust/data/system.startup-sound-off";
+
 		// FIXME: connect to `crone` client instead
 		Crone.runShellCommand("jack_connect \"crone:output_5\" \"SuperCollider:in_1\"");
 		Crone.runShellCommand("jack_connect \"crone:output_6\" \"SuperCollider:in_2\"");
@@ -92,8 +94,10 @@ Crone {
 
 		complete = 1;
 
-		/// test..
-		{ SinOsc.ar([218,223]) * 0.125 * EnvGen.ar(Env.linen(2, 3, 6), doneAction:2) }.play(server);
+		// The Settings menu saves this preference before the audio server starts.
+		if(File.exists(startupSoundOff).not, {
+			{ SinOsc.ar([218,223]) * 0.125 * EnvGen.ar(Env.linen(2, 3, 6), doneAction:2) }.play(server);
+		});
 
 	}
 
