@@ -194,6 +194,9 @@ audio: SYSTEM > AUDIO (`lua/core/menu/audio.lua`, devices from `macos/audio_devi
 writes `~/norns/audio.conf`; `macos/norns.sh` restarts jackd with it and falls back to the
 defaults (leaving `audio.conf.failed`) if it does not start.
 
+To turn off the startup sound, open **SYSTEM > SETTINGS > STARTUP SOUND** and press K3
+or turn E3. The setting is saved immediately and takes effect on the next launch.
+
 the key mapping is plain C (`matron/src/platform/macos/window_keys.c`) with scenario tests:
 `cc -std=c11 -I matron/src/platform/macos macos/tests/window_keys_test.c matron/src/platform/macos/window_keys.c -o /tmp/wkt && /tmp/wkt`
 

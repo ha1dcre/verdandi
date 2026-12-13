@@ -1,10 +1,34 @@
 local textentry= require 'textentry'
+local util = require 'util'
+
+local STARTUP_SOUND = "STARTUP SOUND"
 
 local m = {
   pos = 1,
-  list = {"RESET", "PASSWORD >", "DISPLAY >", "BATTERY WARNING"},
+  list = {"RESET", "PASSWORD >", "DISPLAY >", "BATTERY WARNING", STARTUP_SOUND},
   pages = {"RESET", "PASSWORD", "DISPLAY"}
 }
+
+if os.getenv("NORNS_PLATFORM") ~= nil then
+  m.list = {STARTUP_SOUND, "RESET"}
+  m.pages = {[2] = "RESET"}
+end
+
+local function startup_sound_enabled()
+  return not util.file_exists(_path.startup_sound_off)
+end
+
+local function set_startup_sound(enabled)
+  if enabled == startup_sound_enabled() then return end
+  if enabled then
+    local ok, err = os.remove(_path.startup_sound_off)
+    if not ok then print("startup sound: " .. err) end
+  else
+    local f, err = io.open(_path.startup_sound_off, "w")
+    if f then f:close() else print("startup sound: " .. err) end
+  end
+  _menu.redraw()
+end
 
 m.key = function(n,z)
   if n==2 and z==1 then
@@ -16,6 +40,8 @@ m.key = function(n,z)
       textentry.enter(m.passdone, "", "new password:", m.passcheck)
     elseif m.pages[m.pos]=="DISPLAY" then
       _menu.set_page("DISPLAY")
+    elseif m.list[m.pos] == STARTUP_SOUND then
+      set_startup_sound(not startup_sound_enabled())
     end
   end
 end
@@ -28,6 +54,8 @@ m.enc = function(n,delta)
     norns.state.battery_warning = (delta>0) and 1 or 0
     screen.update = screen.update_default
     _menu.redraw()
+  elseif n == 3 and delta ~= 0 and m.list[m.pos] == STARTUP_SOUND then
+    set_startup_sound(delta > 0)
   end
 end
 
@@ -43,9 +71,12 @@ m.redraw = function()
         screen.level(4)
       end
       screen.text(line)
-      if m.list[i+m.pos-3]=="BATTERY WARNING" then
-	screen.move(128,10*i)
-	screen.text_right(norns.state.battery_warning==1 and "on" or "off")
+      if line == "BATTERY WARNING" or line == STARTUP_SOUND then
+        local enabled
+        if line == STARTUP_SOUND then enabled = startup_sound_enabled()
+        else enabled = norns.state.battery_warning == 1 end
+        screen.move(128, 10*i)
+        screen.text_right(enabled and "on" or "off")
       end
     end
   end
