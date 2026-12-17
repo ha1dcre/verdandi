@@ -22,6 +22,7 @@
 #include <atomic>
 #include <chrono>
 #include <functional>
+#include <memory>
 #include <netinet/in.h>
 #include <string.h>
 #include <sys/socket.h>
@@ -463,6 +464,7 @@ struct HostBlocks {
 @property(nonatomic, readonly) double hostTempo;
 @property(nonatomic, readonly) BOOL hostPlaying;
 @property(nonatomic, readonly) AUParameter *bufferParameter;
+@property(nonatomic, readonly) NSInteger bufferIndex;
 @end
 
 @implementation NornsAudioUnit {
@@ -471,8 +473,10 @@ struct HostBlocks {
     AUAudioUnitBusArray *_inputBusArray;
     AUAudioUnitBusArray *_outputBusArray;
     AVAudioPCMBuffer *_inputBuffer;
-    Bridge *_bridge;
-    HostBlocks *_host;
+    // AUAudioUnit calls our deallocateRenderResources during superclass
+    // teardown. Let Objective-C++ destroy these ivars after that call.
+    std::shared_ptr<Bridge> _bridge;
+    std::unique_ptr<HostBlocks> _host;
     AUParameter *_buffer;
 }
 
@@ -495,8 +499,8 @@ struct HostBlocks {
                                                              busType:AUAudioUnitBusTypeOutput
                                                               busses:@[ _outputBus ]];
     self.maximumFramesToRender = 4096;
-    _bridge = new Bridge();
-    _host = new HostBlocks();
+    _bridge = std::make_shared<Bridge>();
+    _host = std::make_unique<HostBlocks>();
 
     // the safety buffer between the DAW and norns: smaller = less latency, bigger = fewer
     // dropouts. saved with the host's project like any parameter.
@@ -518,7 +522,8 @@ struct HostBlocks {
                                          dependentParameters:nil];
     _buffer.value = NB_DEFAULT_MARGIN_INDEX;
     self.parameterTree = [AUParameterTree createTreeWithChildren:@[ _buffer ]];
-    Bridge *bridge = _bridge;
+    // A host may retain the parameter tree longer than the audio unit.
+    auto bridge = _bridge;
     self.parameterTree.implementorValueObserver = ^(AUParameter *param, AUValue value) {
         (void)param;
         bridge->setMarginIndex((int)lrintf(value));
@@ -540,11 +545,6 @@ struct HostBlocks {
         });
     };
     return self;
-}
-
-- (void)dealloc {
-    delete _bridge;
-    delete _host;
 }
 
 - (AUAudioUnitBusArray *)inputBusses {
@@ -584,6 +584,10 @@ struct HostBlocks {
     return _bridge->playing();
 }
 
+- (NSInteger)bufferIndex {
+    return _bridge->marginIndex();
+}
+
 - (AUParameter *)bufferParameter {
     return _buffer;
 }
@@ -604,16 +608,20 @@ struct HostBlocks {
 }
 
 - (void)deallocateRenderResources {
-    _bridge->stop();
-    _host->musical = nil;
-    _host->transport = nil;
+    if (_bridge) {
+        _bridge->stop();
+    }
+    if (_host) {
+        _host->musical = nil;
+        _host->transport = nil;
+    }
     _inputBuffer = nil;
     [super deallocateRenderResources];
 }
 
 - (AUInternalRenderBlock)internalRenderBlock {
-    Bridge *bridge = _bridge;
-    HostBlocks *host = _host;
+    Bridge *bridge = _bridge.get();
+    HostBlocks *host = _host.get();
     __block AVAudioPCMBuffer *inputBuffer = nil;
     __unsafe_unretained NornsAudioUnit *weakSelf = self;
     return ^AUAudioUnitStatus(AudioUnitRenderActionFlags *actionFlags, const AudioTimeStamp *timestamp,
@@ -719,8 +727,13 @@ struct HostBlocks {
 
     self.view = view;
     self.preferredContentSize = view.frame.size;
+}
+
+- (void)viewWillAppear {
+    [super viewWillAppear];
     [self refresh];
-    __unsafe_unretained NornsViewController *weakSelf = self;
+    [_timer invalidate];
+    __weak NornsViewController *weakSelf = self;
     _timer = [NSTimer scheduledTimerWithTimeInterval:0.5 repeats:YES block:^(NSTimer *t) { [weakSelf refresh]; }];
 }
 
@@ -739,7 +752,7 @@ struct HostBlocks {
     if (_unit == nil) {
         return;
     }
-    NSInteger index = lrintf(_unit.bufferParameter.value);
+    NSInteger index = _unit.bufferIndex;
     if (_buffer.indexOfSelectedItem != index) {
         [_buffer selectItemAtIndex:index];
     }

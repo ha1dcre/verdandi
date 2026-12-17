@@ -12,9 +12,11 @@ PERIOD="${1:-256}"
 OUT="${TMPDIR:-/tmp}/verdandi-auv3-e2e"
 mkdir -p "$OUT"
 
-clang++ -std=c++17 -fobjc-arc -O2 -Wall -I "$REPO/macos/auv3" -I "$REPO/matron/src/clocks" -I "$BREW/include" \
-    "$REPO/macos/tests/auv3_e2e_test.mm" -L "$JACK/lib" -ljack -Wl,-rpath,"$JACK/lib" \
-    -framework AudioToolbox -framework AVFoundation -framework CoreAudioKit -framework AppKit -framework Foundation \
+flags=(-std=c++17 -fobjc-arc -O2 -Wall -I "$REPO/macos/auv3" -I "$REPO/matron/src/clocks" -I "$BREW/include"
+       -framework AudioToolbox -framework AVFoundation -framework CoreAudioKit -framework AppKit -framework Foundation)
+clang++ "${flags[@]}" "$REPO/macos/tests/auv3_lifecycle_test.mm" -o "$OUT/auv3_lifecycle_test"
+"$OUT/auv3_lifecycle_test"
+clang++ "${flags[@]}" "$REPO/macos/tests/auv3_e2e_test.mm" -L "$JACK/lib" -ljack -Wl,-rpath,"$JACK/lib" \
     -o "$OUT/auv3_e2e_test"
 
 export JACK_DEFAULT_SERVER="verdandi-e2e-$$"
