@@ -76,7 +76,15 @@ typedef struct {
     int oled_x, oled_y, oled_px; // oled position and pixel size (integer: crisp pixels)
 } skin_geom_t;
 
-// fit the box (plus margin) into a w x h canvas
+// performance view: the window is the screen alone, in a narrow frame (no box, keys, knobs,
+// buttons or fader; nothing to click but the oled). off by default
+extern void skin_set_compact(int on);
+extern int skin_compact(void);
+
+// the window at 1:1, in points (margin included), for the current view
+extern void skin_units(int *w, int *h);
+
+// fit the box (plus margin), or in the performance view the screen, into a w x h canvas
 extern void skin_geom(int w, int h, skin_geom_t *g);
 
 // control under device pixel x/y, SKIN_NONE if none

@@ -27,6 +27,10 @@ typedef struct {
 extern void varc_skin_units(int rings, int *w, int *h);
 extern void varc_skin_geom(int w, int h, int rings, varc_geom_t *g);
 
+// a knob's top, this far from its centre (units): pressing it pushes the knob, the rest of
+// the knob and its ring turn it
+#define VARC_CAP_R 30.0
+
 // the ring under device pixel x/y (0-based), -1 if none
 extern int varc_skin_hit(const varc_geom_t *g, double x, double y);
 // centre of ring n in device pixels, for turning a knob by dragging round it

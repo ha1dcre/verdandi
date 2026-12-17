@@ -10,6 +10,7 @@
  */
 
 #include <monome.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <string.h>
 #include <unistd.h>
@@ -271,10 +272,59 @@ static void test_libmonome_arc(void) {
     CHECK(access(path, F_OK) != 0, "arc link removed on close");
 }
 
+// two virtual arcs at once (the ARC window and the second arc): distinct serials, each
+// with its own leds and its own turns and pushes
+static int keys_on[2] = {0, 0};
+static void on_enc_key_tagged(const monome_event_t *e, void *data) {
+    (void)e;
+    keys_on[(int)(intptr_t)data]++;
+}
+
+static void test_two_arcs(void) {
+    vgrid_device_t *a = vgrid_open_serial("monome arc virtual", "m0000002", 0, 0, 4, NULL, NULL);
+    vgrid_device_t *b = vgrid_open_serial("monome arc virtual", "m0000003", 0, 0, 4, NULL, NULL);
+    CHECK(a != NULL && b != NULL, "two arcs open");
+    if (a == NULL || b == NULL) {
+        return;
+    }
+    monome_t *ma = monome_open(vgrid_path(a));
+    monome_t *mb = monome_open(vgrid_path(b));
+    CHECK(ma != NULL && mb != NULL, "libmonome opens both");
+    if (ma != NULL && mb != NULL) {
+        CHECK(!strcmp(monome_get_serial(ma), "m0000002") && !strcmp(monome_get_serial(mb), "m0000003"),
+              "serials %s %s", monome_get_serial(ma), monome_get_serial(mb));
+        monome_led_ring_set(ma, 0, 5, 15);
+        monome_led_ring_set(mb, 0, 5, 3);
+        CHECK(wait_ring(a, 0, 5, 15) && wait_ring(b, 0, 5, 3), "each arc gets its own leds");
+        monome_register_handler(ma, MONOME_ENCODER_KEY_DOWN, on_enc_key_tagged, (void *)0);
+        monome_register_handler(mb, MONOME_ENCODER_KEY_DOWN, on_enc_key_tagged, (void *)1);
+        vgrid_enc_key(b, 3, 1);
+        vgrid_enc_key(b, 3, 0);
+        vgrid_enc_key(a, 0, 1);
+        for (int i = 0; i < 100 && (keys_on[0] < 1 || keys_on[1] < 1); i++) {
+            while (monome_event_handle_next(ma) > 0) {
+            }
+            while (monome_event_handle_next(mb) > 0) {
+            }
+            usleep(10000);
+        }
+        CHECK(keys_on[0] == 1 && keys_on[1] == 1, "pushes reach their own arc: %d %d", keys_on[0], keys_on[1]);
+    }
+    if (ma != NULL) {
+        monome_close(ma);
+    }
+    if (mb != NULL) {
+        monome_close(mb);
+    }
+    vgrid_close(a);
+    vgrid_close(b);
+}
+
 int main(void) {
     test_proto();
     test_proto_arc();
     test_libmonome_arc();
+    test_two_arcs();
     test_libmonome(8, 8);
     test_libmonome(16, 8);
     test_libmonome(16, 16);
