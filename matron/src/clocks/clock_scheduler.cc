@@ -236,6 +236,32 @@ void clock_scheduler_clear_all() {
     pthread_mutex_unlock(&clock_scheduler_events_lock);
 }
 
+void clock_scheduler_reschedule_sync_events_from(double beat) {
+    clock_scheduler_event_t *event;
+
+    pthread_mutex_lock(&clock_scheduler_events_lock);
+
+    for (int i = 0; i < NUM_CLOCK_SCHEDULER_EVENTS; i++) {
+        event = &clock_scheduler_events[i];
+
+        if (event->type != CLOCK_SCHEDULER_EVENT_SYNC || event->thread_id < 0) {
+            continue;
+        }
+        // just below `beat`, so a boundary on it counts
+        double from = beat - 2 * FLT_EPSILON - 1e-6;
+        if (event->ready) {
+            event->sync_clock_beat = clock_scheduler_next_clock_beat(from, event->sync_beat, event->sync_beat_offset);
+        } else {
+            // a coroutine between two syncs counts its next one from here, not from the
+            // beat it synced to before the jump (that would hang after a jump back and
+            // fire a burst after a jump ahead)
+            event->sync_clock_beat = from;
+        }
+    }
+
+    pthread_mutex_unlock(&clock_scheduler_events_lock);
+}
+
 void clock_scheduler_reschedule_sync_events() {
     clock_scheduler_event_t *event;
 

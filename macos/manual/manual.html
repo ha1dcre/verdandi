@@ -531,9 +531,44 @@ back into the track.</p>
   <li>MIDI sent to the plugin track reaches norns as the MIDI device <b>Verdandi AUv3</b>
       (choose it in a script's MIDI settings or in SYSTEM &rarr; DEVICES).</li>
 </ol>
-<p class="small">latency: about 8&nbsp;ms, reported to the DAW so it compensates. norns follows the
-DAW's clock and sample rate (it resamples internally). use one Verdandi plugin at a time. if Verdandi
-is not running, the plugin passes audio through unchanged.</p>
+<h3 id="auv3-timing">latency and timing</h3>
+<p>the way through norns and back takes a fixed time, and the plugin tells the DAW exactly how
+long, so the DAW's delay compensation puts norns' output back on the grid: a note norns plays on a
+beat lands on that beat in the DAW. the plugin window shows the number (in samples and ms). it
+grows with</p>
+<ul>
+  <li>the DAW's buffer size, counted twice (Live: Settings &rarr; Audio &rarr; Buffer Size),</li>
+  <li>Verdandi's own period, counted twice (SYSTEM &rarr; AUDIO &rarr; period; 128 is a good
+      choice when working in a DAW),</li>
+  <li>and the plugin's <b>safety buffer</b> (in the plugin window; it is also a plugin parameter,
+      so the DAW saves it with the project): 64 to 2048 samples, counted one and a half times.</li>
+</ul>
+<p>with a DAW buffer of 128 and a period of 128 at 48&nbsp;kHz the whole way takes about
+22&nbsp;ms with the default safety buffer of 256, about 16&nbsp;ms with 64. start with the
+default; if the plugin window counts
+<i>dropouts</i> while you play, choose the next bigger one; if it stays at 0, try a smaller one.
+norns follows the DAW's sample rate (it resamples internally, also 44.1&nbsp;kHz against
+48&nbsp;kHz) and its clock drift. use one Verdandi plugin at a time. if Verdandi is not running,
+the plugin passes audio through unchanged.</p>
+
+<h3 id="auv3-clock">the host clock</h3>
+<p>PARAMETERS &rarr; CLOCK &rarr; source <b>host</b> makes the DAW the norns clock: its tempo,
+its beat position and its transport. scripts that use <code>clock.sync</code> then run on the
+DAW's bars and beats, without the offset and drift of Link.</p>
+<ul>
+  <li>press play in the DAW: norns jumps to the DAW's position and calls the script's
+      <code>clock.transport.start</code>; a loop that starts recording on the next bar starts on
+      the DAW's next bar.</li>
+  <li>stop: <code>clock.transport.stop</code>; the norns clock keeps running at the DAW's tempo
+      until you play again.</li>
+  <li>a locate or a loop in the DAW moves the norns beat with it; waiting <code>clock.sync</code>
+      calls go on from the new position (no burst of skipped beats, no hang after a jump back).</li>
+  <li>the beat norns sees belongs to the audio it hears at that moment, so recording the DAW's
+      input and playing back both line up with the grid once the DAW compensates the latency.</li>
+  <li>without a plugin running, <b>host</b> keeps the last tempo (120 at first). a script that
+      starts while the DAW already plays gets no <code>clock.transport.start</code>: press stop
+      and play, or ask <code>clock.get_beats()</code>.</li>
+</ul>
 <p class="small">if the plugin does not show up: start Verdandi once from Applications, then
 rescan plugins in the DAW (Logic: Plug-in Manager &rarr; Reset &amp; Rescan).</p>
 

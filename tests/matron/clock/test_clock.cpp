@@ -9,6 +9,7 @@
 
 #include "clock.h"
 #include "clocks/clock_crow.h"
+#include "clocks/clock_host.h"
 #include "clocks/clock_internal.h"
 #include "clocks/clock_link.h"
 #include "clocks/clock_midi.h"
@@ -79,6 +80,17 @@ double clock_link_get_tempo() {
 }
 double clock_crow_get_tempo() {
     return g_mock ? g_mock->crow_get_tempo() : 0.0;
+}
+
+// the host source (clocks/clock_host.cc) and its rescheduling
+double clock_host_get_beat() {
+    return 0.0;
+}
+double clock_host_get_tempo() {
+    return 0.0;
+}
+void clock_scheduler_reschedule_sync_events_from(double beat) {
+    (void)beat;
 }
 
 // scheduler and notifications

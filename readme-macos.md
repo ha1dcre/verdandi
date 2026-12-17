@@ -53,9 +53,14 @@ must be that version (`v0.1.10`) and must not be a pre-release: `/releases/lates
 
 the AUv3 (`macos/auv3/`, "Verdandi", type `aumf`, subtype `vrdn`, manufacturer `Vrdn`) is a sandboxed
 extension inside the app. it sends the DAW's audio and MIDI over UDP on 127.0.0.1 to
-`auv3_bridge`, a jack client next to norns that resamples between the two clocks (jack's
-adapter) and takes over crone's main in/out while the plugin renders. check it with
-`auval -v aumf vrdn Vrdn`.
+`auv3_bridge`, a jack client next to norns that takes over crone's main in/out while the plugin
+renders. the clock crossing is `macos/auv3/bridge_core.c`: cubic resampling at a position a slow
+control loop steers (DAW and jack rates may differ and drift), with one fixed distance between a
+DAW input frame and its answer; the plugin adds its own fixed part (one host buffer + a block +
+half the safety buffer) and reports the sum as its latency. the bridge also passes the host's
+tempo, beat and transport to matron (UDP 127.0.0.1:10202, `matron/src/clocks/clock_host.cc`, clock
+source "host"). `NORNS_AUV3_DEBUG=1` makes the bridge log its fill and dropouts every second.
+check the plugin with `auval -v aumf vrdn Vrdn`.
 
 ## run
 
@@ -234,6 +239,10 @@ NORNS_HARDWARE_KEYS=1 <lua 5.3> macos/tests/keyboard_hardware_test.lua
 <lua 5.3> macos/tests/output_fader_test.lua
 d=$(mktemp -d); HOME=$d <lua 5.3> macos/tests/virtual_home_test.lua lua/core/virtual_home.lua
 macos/tests/norns_probe.sh <commands.lua>   # boot norns, drive its REPL, stop it
+cc -O2 -I macos/auv3 macos/tests/bridge_core_test.c macos/auv3/bridge_core.c -o /tmp/bct && /tmp/bct
+   # the AUv3 clock crossing under simulated drifting clocks: no dropouts, exact latency, host beat
+macos/tests/auv3_e2e_test.sh [jack period]   # the plugin's code + the real auv3_bridge on a private
+   # jack server: clicks come back exactly the reported latency later; host clock messages
 node macos/tests/blocks_test.js <deps>/src/blockly-13.3.0 <deps>/prefix <dir with node_modules/jsdom>
    # the script builder's Lua, every block and example run on a stand-in norns (jsdom: see its header)
 node macos/tests/weave_test.js <deps>/prefix/SuperCollider/SuperCollider.app/Contents/MacOS/sclang \

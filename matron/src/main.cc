@@ -9,6 +9,7 @@
 #include "battery.h"
 #include "clock.h"
 #include "clocks/clock_crow.h"
+#include "clocks/clock_host.h"
 #include "clocks/clock_internal.h"
 #include "clocks/clock_link.h"
 #include "clocks/clock_midi.h"
@@ -95,6 +96,8 @@ int matron_main(int argc, char **argv) {
     clock_internal_init();
     clock_midi_init();
     clock_crow_init();
+    clock_host_init();
+    clock_host_start();
 #if HAVE_ABLETON_LINK
     clock_link_init();
     clock_link_start();

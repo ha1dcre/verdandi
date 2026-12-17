@@ -7,6 +7,7 @@
 
 #include "clock.h"
 #include "clocks/clock_crow.h"
+#include "clocks/clock_host.h"
 #include "clocks/clock_internal.h"
 #include "clocks/clock_link.h"
 #include "clocks/clock_midi.h"
@@ -46,6 +47,9 @@ double clock_get_beats() {
     case CLOCK_SOURCE_CROW:
         beat = clock_crow_get_beat();
         break;
+    case CLOCK_SOURCE_HOST:
+        beat = clock_host_get_beat();
+        break;
     default:
         beat = 0;
         break;
@@ -80,6 +84,9 @@ double clock_get_tempo() {
         break;
     case CLOCK_SOURCE_CROW:
         tempo = clock_crow_get_tempo();
+        break;
+    case CLOCK_SOURCE_HOST:
+        tempo = clock_host_get_tempo();
         break;
     default:
         tempo = 0;
@@ -129,6 +136,19 @@ void clock_stop_from_source(clock_source_t source) {
 void clock_reschedule_sync_events_from_source(clock_source_t source) {
     if (clock_source == source) {
         clock_scheduler_reschedule_sync_events();
+    }
+}
+
+void clock_reschedule_sync_events_from_source_at(clock_source_t source, double beat) {
+    if (clock_source == source) {
+        clock_scheduler_reschedule_sync_events_from(beat);
+    }
+}
+
+void clock_post_start_from_source(clock_source_t source) {
+    if (clock_source == source) {
+        union event_data *ev = event_data_new(EVENT_CLOCK_START);
+        event_post(ev);
     }
 }
 

@@ -47,6 +47,7 @@ def build(bld):
         '../matron/src/clocks/clock_internal.cc',
         '../matron/src/clocks/clock_midi.cc',
         '../matron/src/clocks/clock_crow.cc',
+        '../matron/src/clocks/clock_host.cc',
         '../matron/src/clocks/clock_scheduler.cc',
         '../matron/src/time_since.cc',
     ]

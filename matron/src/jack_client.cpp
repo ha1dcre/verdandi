@@ -57,6 +57,10 @@ uint32_t jack_client_get_xrun_count() {
     return count;
 }
 
+uint32_t jack_client_get_frame_time() {
+    return (uint32_t)jack_frame_time(jack_client);
+}
+
 double jack_client_get_current_time() {
     uint32_t current_frames = (uint32_t)jack_frame_time(jack_client);
 
