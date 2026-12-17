@@ -51,14 +51,48 @@ static const double button_y = 70, button_w = 63, button_h = 40;
 #define KNURLS 60
 #define KNURL_STEP (2 * M_PI / KNURLS / 3)
 
+// performance view: the bezel in a frame this wide (layout units), the window at 1:1 this
+// many points per unit, so the screen opens larger than on the box
+#define COMPACT_PAD 14.0
+#define COMPACT_ZOOM 1.6
+
+static int compact = 0;
+
+void skin_set_compact(int on) {
+    compact = on != 0;
+}
+
+int skin_compact(void) {
+    return compact;
+}
+
+void skin_units(int *w, int *h) {
+    if (compact) {
+        *w = (int)ceil((bezel_w + 2 * COMPACT_PAD) * COMPACT_ZOOM);
+        *h = (int)ceil((bezel_h + 2 * COMPACT_PAD) * COMPACT_ZOOM);
+    } else {
+        *w = SKIN_W + 2 * SKIN_MARGIN;
+        *h = SKIN_H + 2 * SKIN_MARGIN;
+    }
+}
+
 void skin_geom(int w, int h, skin_geom_t *g) {
     g->w = w;
     g->h = h;
-    double sx = (double)w / (SKIN_W + 2 * SKIN_MARGIN);
-    double sy = (double)h / (SKIN_H + 2 * SKIN_MARGIN);
-    g->s = sx < sy ? sx : sy;
-    g->ox = (w - SKIN_W * g->s) / 2;
-    g->oy = (h - SKIN_H * g->s) / 2;
+    if (compact) {
+        // the bezel (and its frame) centred, everything else of the box off the canvas
+        double sx = (double)w / (bezel_w + 2 * COMPACT_PAD);
+        double sy = (double)h / (bezel_h + 2 * COMPACT_PAD);
+        g->s = sx < sy ? sx : sy;
+        g->ox = (w - bezel_w * g->s) / 2 - bezel_x * g->s;
+        g->oy = (h - bezel_h * g->s) / 2 - bezel_y * g->s;
+    } else {
+        double sx = (double)w / (SKIN_W + 2 * SKIN_MARGIN);
+        double sy = (double)h / (SKIN_H + 2 * SKIN_MARGIN);
+        g->s = sx < sy ? sx : sy;
+        g->ox = (w - SKIN_W * g->s) / 2;
+        g->oy = (h - SKIN_H * g->s) / 2;
+    }
     double fit_w = (bezel_w - 2 * bezel_pad) * g->s / 128;
     double fit_h = (bezel_h - 2 * bezel_pad) * g->s / 64;
     int px = (int)floor(fit_w < fit_h ? fit_w : fit_h);
@@ -77,6 +111,9 @@ static double dist(pt_t a, pt_t b) {
 }
 
 int skin_hit(const skin_geom_t *g, double x, double y) {
+    if (compact) {
+        return SKIN_NONE;
+    }
     pt_t p = to_units(g, x, y);
     for (int i = 0; i < NBUTTONS; i++) {
         if (p.x >= buttons[i].x - 3 && p.x <= buttons[i].x + button_w + 3 && p.y >= button_y - 3 &&
@@ -320,8 +357,57 @@ static void flat_knob(cairo_t *cr, pt_t c, int ticks, int hover) {
     cairo_fill(cr);
 }
 
+// performance view: the screen in a narrow frame of the box's finish
+static void compact_static(cairo_t *cr, const skin_geom_t *g) {
+    double x = bezel_x - COMPACT_PAD + 3, y = bezel_y - COMPACT_PAD + 3;
+    double w = bezel_w + 2 * COMPACT_PAD - 6, h = bezel_h + 2 * COMPACT_PAD - 6;
+    if (FLAT) {
+        flat_rgb(cr, FLAT_BG, 1);
+        cairo_paint(cr);
+        cairo_translate(cr, g->ox, g->oy);
+        cairo_scale(cr, g->s, g->s);
+        rounded_rect(cr, x, y, w, h, 14);
+        flat_rgb(cr, FLAT_BODY, 1);
+        cairo_fill(cr);
+        rounded_rect(cr, bezel_x, bezel_y, bezel_w, bezel_h, 7);
+        hex(cr, "000000", 1);
+        cairo_fill(cr);
+        rounded_rect(cr, bezel_x - 2.5, bezel_y - 2.5, bezel_w + 5, bezel_h + 5, 9);
+        cairo_set_line_width(cr, 1.5);
+        flat_rgb(cr, FLAT_LINE, 1);
+        cairo_stroke(cr);
+        return;
+    }
+    hex(cr, "1a1a1c", 1);
+    cairo_paint(cr);
+    cairo_translate(cr, g->ox, g->oy);
+    cairo_scale(cr, g->s, g->s);
+    rounded_rect(cr, x, y, w, h, 14);
+    cairo_pattern_t *p = cairo_pattern_create_linear(0, y, 0, y + h);
+    stop(p, 0, "dfe1e4", 1);
+    stop(p, 1, "c4c7cb", 1);
+    cairo_set_source(cr, p);
+    cairo_fill(cr);
+    cairo_pattern_destroy(p);
+    cairo_set_line_width(cr, 1.2);
+    rounded_rect(cr, x + 0.6, y + 0.6, w - 1.2, h - 1.2, 13.4);
+    p = cairo_pattern_create_linear(0, y, 0, y + h);
+    stop(p, 0, "ffffff", 0.9);
+    stop(p, 0.5, "ffffff", 0.15);
+    stop(p, 1, "000000", 0.35);
+    cairo_set_source(cr, p);
+    cairo_stroke(cr);
+    cairo_pattern_destroy(p);
+    draw_bezel(cr);
+}
+
 void skin_draw_static(cairo_t *cr, const skin_geom_t *g) {
     cairo_save(cr);
+    if (compact) {
+        compact_static(cr, g);
+        cairo_restore(cr);
+        return;
+    }
     if (FLAT) {
         flat_static(cr, g);
         cairo_restore(cr);
@@ -745,6 +831,10 @@ static void draw_fader(cairo_t *cr, const skin_state_t *st) {
 }
 
 void skin_draw_controls(cairo_t *cr, const skin_geom_t *g, const skin_state_t *st) {
+    // the performance view has no controls; its messages go to the window title
+    if (compact) {
+        return;
+    }
     cairo_save(cr);
     cairo_translate(cr, g->ox, g->oy);
     cairo_scale(cr, g->s, g->s);
