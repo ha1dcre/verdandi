@@ -16,7 +16,8 @@
  *    it; the choice is kept in ~/.vgrid-size). click a key to press it, drag across keys to
  *    play them in turn, right-click (or ctrl-click) to latch a key down, for chords.
  *  - ARC: libmonome sees an arc with 4 rings. drag round a knob (or use the wheel over it)
- *    to turn it, right-click to push it.
+ *    to turn it; press its top (or right-click it) to push it. shift-ARC opens a second arc,
+ *    a device of its own (arc.connect(2)).
  *  - KEYS: a two octave keyboard that norns sees as the midi device "Verdandi keys" (other
  *    apps see it too). click a key, higher up for softer; with the window in front the
  *    computer keyboard plays it (vkeys_skin.h).
@@ -24,6 +25,7 @@
  *    it). drag an input's knob up/down (or use the wheel) to set its voltage, double-click
  *    for 0 V, right-click to hold it at 5 V (a gate or trigger); the outputs show what the
  *    script does with them.
+ * View > Performance View draws the norns window as the screen alone (device_skin.h).
  * the open windows are laid out round the norns window, as large as the screen allows;
  * when the last one closes, the norns window goes back.
  *
@@ -258,13 +260,15 @@ static void bridge_do(bridge_req_t *req) {
         // the window is the device: one layout unit per point (sdl.cc's 512x256 is for the bare oled)
         (void)req->w;
         (void)req->h;
-        req->window =
-            SDL_CreateWindow(req->title, SDL_WINDOWPOS_UNDEFINED, SDL_WINDOWPOS_UNDEFINED, SKIN_W + 2 * SKIN_MARGIN,
-                             SKIN_H + 2 * SKIN_MARGIN, SDL_WINDOW_SHOWN | SDL_WINDOW_ALLOW_HIGHDPI | SDL_WINDOW_RESIZABLE);
+        // (or the screen alone, in the performance view)
+        int uw, uh;
+        skin_units(&uw, &uh);
+        req->window = SDL_CreateWindow(req->title, SDL_WINDOWPOS_UNDEFINED, SDL_WINDOWPOS_UNDEFINED, uw, uh,
+                                       SDL_WINDOW_SHOWN | SDL_WINDOW_ALLOW_HIGHDPI | SDL_WINDOW_RESIZABLE);
         if (req->window == NULL) {
             fprintf(stderr, "sdl_bridge: SDL_CreateWindow failed: %s\n", SDL_GetError());
         } else {
-            SDL_SetWindowMinimumSize(req->window, (SKIN_W + 2 * SKIN_MARGIN) / 3, (SKIN_H + 2 * SKIN_MARGIN) / 3);
+            SDL_SetWindowMinimumSize(req->window, uw / 3, uh / 3);
             fit_main_window(req->window);
             set_icon(req->window);
             the_window = req->window;
@@ -320,11 +324,27 @@ static Uint32 toast_timeout(Uint32 interval, void *gen) {
     return 0;
 }
 
+static bool keys_mode_title = false; // window_keys.h's keys mode: the title says so
+
+// the norns window's title: the product, the keys mode, and in the performance view (no box
+// to show them on) the messages
+static void update_title(void) {
+    if (the_window == NULL) {
+        return;
+    }
+    std::string t = keys_mode_title ? MACOS_PRODUCT " \xc2\xb7 keys" : MACOS_PRODUCT;
+    if (skin_compact() && !toast_text.empty()) {
+        t += " \xc2\xb7 " + toast_text;
+    }
+    SDL_SetWindowTitle(the_window, t.c_str());
+}
+
 // a message for a few seconds; while a gif is recorded the recording note stays instead
 static void show_toast(const std::string &text, Uint32 ms = 3500) {
     toast_text = text;
     toast_gen++;
     skin.toast = toast_text.c_str();
+    update_title();
     redraw(true);
     if (ms > 0) {
         SDL_AddTimer(ms, toast_timeout, (void *)(uintptr_t)toast_gen);
@@ -345,6 +365,7 @@ static void toast_expired(unsigned gen) {
     }
     toast_text.clear();
     skin.toast = NULL;
+    update_title();
     redraw(true);
 }
 
@@ -504,14 +525,38 @@ static void pane_pixels(const pane_t *p, int x, int y, double *px, double *py) {
 }
 
 static pane_t grid_pane = {};
-static pane_t arc_pane = {};
 static pane_t keys_pane = {};
 static pane_t crow_pane = {};
 
+// a virtual arc window (more below, at the arc windows)
+#define ARC_COUNT 2
+#define ARC_RINGS 4
+typedef struct {
+    int index; // 0: ARC, 1: the second arc
+    vgrid_device_t *dev;
+    pane_t pane;
+    varc_geom_t geom;
+    double turns[ARC_RINGS]; // how far each knob turned, for its knurl
+    int pushed;              // bit n: push button n held (right button, or the left on its top)
+    int drag;                // knob held by the left button, -1 if none
+    bool cap;                // ... taken by its top: pushed while held
+    bool turning;            // ... and turning (the pointer has left the top)
+    double last, acc[ARC_RINGS];
+    int pending;
+} varc_t;
+
+static varc_t arcs[ARC_COUNT];
+
 //--- window layout
 
-#define MAIN_W (SKIN_W + 2 * SKIN_MARGIN)
-#define MAIN_H (SKIN_H + 2 * SKIN_MARGIN)
+// the norns window at 1:1: the device, or the screen alone in the performance view
+static int main_units(int height) {
+    int w, h;
+    skin_units(&w, &h);
+    return height ? h : w;
+}
+#define MAIN_W main_units(0)
+#define MAIN_H main_units(1)
 #define LAYOUT_GAP 12
 #define LAYOUT_PAD 8
 
@@ -560,9 +605,9 @@ static void restore_main_window(void) {
 // norns, all in one row, the extras in a column right of norns, or everything stacked,
 // whichever leaves them largest. the norns window is remembered for when they close
 static void arrange_windows(void) {
-    pane_t *open[4];
+    pane_t *open[5];
     int n = 0;
-    for (pane_t *p : {&grid_pane, &keys_pane, &arc_pane, &crow_pane}) {
+    for (pane_t *p : {&grid_pane, &keys_pane, &arcs[0].pane, &arcs[1].pane, &crow_pane}) {
         if (p->window != NULL) {
             open[n++] = p;
         }
@@ -608,12 +653,12 @@ static void arrange_windows(void) {
     }
     double s = fmin(1.0, k[best]);
     int mw = (int)(MAIN_W * s), mh = (int)(MAIN_H * s);
-    int ew[4], eh[4];
+    int ew[5], eh[5];
     for (int i = 0; i < n; i++) {
         ew[i] = (int)(open[i]->uw * s);
         eh[i] = (int)(open[i]->uh * s);
     }
-    int mx, my, ex[4], ey[4];
+    int mx, my, ex[5], ey[5];
     if (best == BELOW || best == ROW) {
         int row_w = (n - 1) * LAYOUT_GAP, row_h = 0;
         for (int i = 0; i < n; i++) {
@@ -893,9 +938,10 @@ static void grid_motion(const SDL_MouseMotionEvent *m) {
     grid_redraw();
 }
 
-//--- virtual arc window (main thread, except arc_changed)
+//--- virtual arc windows (main thread, except arc_changed)
 
-#define ARC_RINGS 4
+// ARC opens the first arc, shift-ARC (Devices > Second Arc, shift-F8) a second one beside it,
+// for scripts with two arcs (arc.connect(1) and arc.connect(2))
 #define ARC_NAME "monome arc virtual"
 // encoder ticks per turn, as on the hardware
 #define ARC_TICKS_PER_TURN 1024.0
@@ -905,77 +951,120 @@ static void grid_motion(const SDL_MouseMotionEvent *m) {
 // ticks a wheel notch (a trackpad scrolls in fractions of one)
 #define ARC_WHEEL_TICKS 2
 
-static vgrid_device_t *varc = NULL;
-static varc_geom_t arc_geom = {};
-static double arc_turns[ARC_RINGS]; // how far each knob turned, for its knurl
-static int arc_pushed = 0;          // bit n: push button n held by the right button
-static int arc_drag = -1;           // knob turned by the left button
-static double arc_last = 0, arc_acc[ARC_RINGS];
-static int arc_pending = 0;
+// distinct serials, so both arcs can be plugged in at once; the first keeps the serial of the
+// single arc before (its slot, saved by scripts and the system, stays the same)
+static const char *const arc_serials[ARC_COUNT] = {"m0000002", "m0000003"};
+static const char *const arc_titles[ARC_COUNT] = {"arc", "arc 2"};
+
+static void arcs_init(void) {
+    for (int i = 0; i < ARC_COUNT; i++) {
+        arcs[i] = varc_t{};
+        arcs[i].index = i;
+        arcs[i].drag = -1;
+    }
+}
+
+static bool any_arc_open(void) {
+    for (const varc_t &a : arcs) {
+        if (a.dev != NULL) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// the arc whose window this is, NULL if none
+static varc_t *arc_of_window(Uint32 window_id) {
+    for (varc_t &a : arcs) {
+        if (is_pane(&a.pane, window_id)) {
+            return &a;
+        }
+    }
+    return NULL;
+}
 
 static void arc_changed(void *ctx) {
-    (void)ctx;
-    if (__atomic_exchange_n(&arc_pending, 1, __ATOMIC_ACQ_REL) == 0) {
+    varc_t *a = (varc_t *)ctx;
+    if (__atomic_exchange_n(&a->pending, 1, __ATOMIC_ACQ_REL) == 0) {
         SDL_Event ev;
         SDL_zero(ev);
         ev.type = device_event_type;
         ev.user.code = DEV_ARC_LEDS;
+        ev.user.data1 = (void *)(intptr_t)a->index;
         SDL_PushEvent(&ev);
     }
 }
 
-static void arc_redraw(void) {
-    __atomic_store_n(&arc_pending, 0, __ATOMIC_RELEASE);
-    if (varc == NULL) {
+static void arc_redraw(varc_t *a) {
+    __atomic_store_n(&a->pending, 0, __ATOMIC_RELEASE);
+    if (a->dev == NULL) {
         return;
     }
     bool resized;
-    cairo_t *cr = pane_begin(&arc_pane, &resized);
+    cairo_t *cr = pane_begin(&a->pane, &resized);
     if (cr == NULL) {
         return;
     }
     if (resized) {
-        varc_skin_geom(arc_pane.w, arc_pane.h, ARC_RINGS, &arc_geom);
+        varc_skin_geom(a->pane.w, a->pane.h, ARC_RINGS, &a->geom);
     }
     uint8_t ring[VARC_RINGS][VARC_LEDS];
     int intensity;
-    vgrid_rings(varc, ring, &intensity);
-    varc_skin_draw(cr, &arc_geom, arc_pane.w, arc_pane.h, ring, intensity, arc_turns, arc_pushed);
-    pane_end(&arc_pane, cr);
+    vgrid_rings(a->dev, ring, &intensity);
+    varc_skin_draw(cr, &a->geom, a->pane.w, a->pane.h, ring, intensity, a->turns, a->pushed);
+    pane_end(&a->pane, cr);
 }
 
-static void toggle_arc(void) {
-    if (varc != NULL) {
-        for (int n = 0; n < ARC_RINGS; n++) {
-            if (arc_pushed & (1 << n)) {
-                vgrid_enc_key(varc, n, 0);
-            }
+static void arcs_redraw(void) {
+    for (varc_t &a : arcs) {
+        arc_redraw(&a);
+    }
+}
+
+// every push button up
+static void arc_release_all(varc_t *a) {
+    for (int n = 0; n < ARC_RINGS; n++) {
+        if (a->pushed & (1 << n)) {
+            vgrid_enc_key(a->dev, n, 0);
         }
-        unplug(varc);
-        varc = NULL;
-        pane_close(&arc_pane);
-        arc_pushed = 0;
-        arc_drag = -1;
-        skin.arc_open = 0;
+    }
+    a->pushed = 0;
+}
+
+static void toggle_arc(int which) {
+    if (which < 0 || which >= ARC_COUNT) {
+        return;
+    }
+    varc_t *a = &arcs[which];
+    if (a->dev != NULL) {
+        arc_release_all(a);
+        if (a->drag >= 0) {
+            SDL_CaptureMouse(SDL_FALSE);
+        }
+        unplug(a->dev);
+        a->dev = NULL;
+        pane_close(&a->pane);
+        a->drag = -1;
+        skin.arc_open = any_arc_open();
         arrange_windows();
         redraw(true);
         return;
     }
     // lua/core/startup.lua tells an arc from a grid by its name: "monome arc..."
-    varc = vgrid_open_arc(ARC_NAME, ARC_RINGS, arc_changed, NULL);
-    if (varc == NULL) {
+    a->dev = vgrid_open_serial(ARC_NAME, arc_serials[which], 0, 0, ARC_RINGS, arc_changed, a);
+    if (a->dev == NULL) {
         fprintf(stderr, "sdl_bridge: virtual arc failed\n");
         return;
     }
     int uw, uh;
     varc_skin_units(ARC_RINGS, &uw, &uh);
-    if (pane_open(&arc_pane, "arc", uw, uh) != NULL) {
+    if (pane_open(&a->pane, arc_titles[which], uw, uh) != NULL) {
         arrange_windows();
     }
-    plug_in(varc, ARC_NAME);
+    plug_in(a->dev, ARC_NAME);
     skin.arc_open = 1;
     redraw(true);
-    arc_redraw();
+    arc_redraw(a);
 }
 
 // shift: 4x finer, command: 4x faster (as on the norns knobs)
@@ -990,84 +1079,115 @@ static double turn_factor(void) {
     return 1;
 }
 
-static void arc_turn(int n, double ticks) {
-    arc_acc[n] += ticks;
-    int t = (int)arc_acc[n];
+static void arc_turn(varc_t *a, int n, double ticks) {
+    a->acc[n] += ticks;
+    int t = (int)a->acc[n];
     if (t != 0) {
-        arc_acc[n] -= t;
-        vgrid_enc(varc, n, t);
-        arc_turns[n] += t / ARC_TICKS_PER_TURN;
-        arc_redraw();
+        a->acc[n] -= t;
+        vgrid_enc(a->dev, n, t);
+        a->turns[n] += t / ARC_TICKS_PER_TURN;
+        arc_redraw(a);
     }
 }
 
-static double arc_angle_at(int n, int x, int y, double *dist) {
+// the pointer's angle round knob n, and its distance from the centre in units
+static double arc_angle_at(varc_t *a, int n, int x, int y, double *dist) {
     double px, py, cx, cy;
-    pane_pixels(&arc_pane, x, y, &px, &py);
-    varc_skin_center(&arc_geom, n, &cx, &cy);
-    *dist = hypot(px - cx, py - cy) / (arc_geom.s > 0 ? arc_geom.s : 1);
+    pane_pixels(&a->pane, x, y, &px, &py);
+    varc_skin_center(&a->geom, n, &cx, &cy);
+    *dist = hypot(px - cx, py - cy) / (a->geom.s > 0 ? a->geom.s : 1);
     return atan2(py - cy, px - cx);
 }
 
-static void arc_button(const SDL_MouseButtonEvent *b) {
+static void arc_push(varc_t *a, int n, int down) {
+    int bit = 1 << n;
+    if (down && !(a->pushed & bit)) {
+        a->pushed |= bit;
+        vgrid_enc_key(a->dev, n, 1);
+        arc_redraw(a);
+    } else if (!down && (a->pushed & bit)) {
+        a->pushed &= ~bit;
+        vgrid_enc_key(a->dev, n, 0);
+        arc_redraw(a);
+    }
+}
+
+// left button: on a knob's top it pushes the knob, held while the button is (drag out of the
+// top and round: turned while pushed); anywhere else on the knob or its ring it turns it.
+// right button (or ctrl-click): the push button, held while the mouse button is
+static void arc_button(varc_t *a, const SDL_MouseButtonEvent *b) {
     double px, py;
-    pane_pixels(&arc_pane, b->x, b->y, &px, &py);
-    int n = varc_skin_hit(&arc_geom, px, py);
+    pane_pixels(&a->pane, b->x, b->y, &px, &py);
+    int n = varc_skin_hit(&a->geom, px, py);
     bool ctrl = (SDL_GetModState() & KMOD_CTRL) != 0;
     if (b->button == SDL_BUTTON_LEFT && !ctrl) {
-        if (b->type == SDL_MOUSEBUTTONDOWN && n >= 0 && arc_drag < 0) {
+        if (b->type == SDL_MOUSEBUTTONDOWN && n >= 0 && a->drag < 0) {
             double d;
-            arc_drag = n;
-            arc_last = arc_angle_at(n, b->x, b->y, &d);
+            a->drag = n;
+            a->last = arc_angle_at(a, n, b->x, b->y, &d);
+            a->cap = d <= VARC_CAP_R && !(a->pushed & (1 << n));
+            a->turning = !a->cap;
+            if (a->cap) {
+                arc_push(a, n, 1);
+            }
             SDL_CaptureMouse(SDL_TRUE);
-        } else if (b->type == SDL_MOUSEBUTTONUP && arc_drag >= 0) {
-            arc_drag = -1;
+        } else if (b->type == SDL_MOUSEBUTTONUP && a->drag >= 0) {
+            if (a->cap) {
+                arc_push(a, a->drag, 0);
+            }
+            a->drag = -1;
+            a->cap = false;
             SDL_CaptureMouse(SDL_FALSE);
         }
         return;
     }
-    // right button (or ctrl-click): the push button, held while the mouse button is
-    if (b->type == SDL_MOUSEBUTTONDOWN && n >= 0 && !(arc_pushed & (1 << n))) {
-        arc_pushed |= 1 << n;
-        vgrid_enc_key(varc, n, 1);
-        arc_redraw();
-    } else if (b->type == SDL_MOUSEBUTTONUP && arc_pushed) {
+    if (b->type == SDL_MOUSEBUTTONDOWN && n >= 0 && !(a->pushed & (1 << n))) {
+        arc_push(a, n, 1);
+    } else if (b->type == SDL_MOUSEBUTTONUP && a->pushed) {
+        // the left button's push stays while it is held
+        int keep = a->drag >= 0 && a->cap ? 1 << a->drag : 0;
         for (int i = 0; i < ARC_RINGS; i++) {
-            if (arc_pushed & (1 << i)) {
-                vgrid_enc_key(varc, i, 0);
+            if ((a->pushed & (1 << i)) && !(keep & (1 << i))) {
+                arc_push(a, i, 0);
             }
         }
-        arc_pushed = 0;
-        arc_redraw();
     }
 }
 
-static void arc_motion(const SDL_MouseMotionEvent *m) {
-    if (arc_drag < 0) {
+static void arc_motion(varc_t *a, const SDL_MouseMotionEvent *m) {
+    if (a->drag < 0) {
+        return;
+    }
+    double d, ang = arc_angle_at(a, a->drag, m->x, m->y, &d);
+    if (!a->turning) {
+        // pushed on the top: it turns once the pointer is out of the top
+        if (d > VARC_CAP_R) {
+            a->turning = true;
+            a->last = ang;
+        }
         return;
     }
     // round the knob: clockwise is up. near the centre the angle jumps, so it waits there
-    double d, a = arc_angle_at(arc_drag, m->x, m->y, &d);
     if (d < 8) {
         return;
     }
-    double da = a - arc_last;
+    double da = ang - a->last;
     while (da > M_PI) {
         da -= 2 * M_PI;
     }
     while (da < -M_PI) {
         da += 2 * M_PI;
     }
-    arc_last = a;
-    arc_turn(arc_drag, da / (2 * M_PI) * ARC_TICKS_PER_TURN * ARC_DRAG_GEAR * turn_factor());
+    a->last = ang;
+    arc_turn(a, a->drag, da / (2 * M_PI) * ARC_TICKS_PER_TURN * ARC_DRAG_GEAR * turn_factor());
 }
 
-static void arc_wheel(const SDL_MouseWheelEvent *w) {
+static void arc_wheel(varc_t *a, const SDL_MouseWheelEvent *w) {
     int mx, my;
     SDL_GetMouseState(&mx, &my);
     double px, py;
-    pane_pixels(&arc_pane, mx, my, &px, &py);
-    int n = varc_skin_hit(&arc_geom, px, py);
+    pane_pixels(&a->pane, mx, my, &px, &py);
+    int n = varc_skin_hit(&a->geom, px, py);
     if (n < 0) {
         return;
     }
@@ -1075,7 +1195,7 @@ static void arc_wheel(const SDL_MouseWheelEvent *w) {
     if (w->direction == SDL_MOUSEWHEEL_FLIPPED) {
         dy = -dy;
     }
-    arc_turn(n, dy * ARC_WHEEL_TICKS * turn_factor());
+    arc_turn(a, n, dy * ARC_WHEEL_TICKS * turn_factor());
 }
 
 //--- virtual crow window (main thread, except crow_changed)
@@ -1870,10 +1990,12 @@ static void set_skin(int style) {
     free_layers();
     redraw(true);
     grid_redraw();
-    arc_redraw();
+    arcs_redraw();
     keys_redraw();
     crow_redraw();
 }
+
+static void set_compact(bool on);
 
 static void menu_item(int id) {
     switch (id) {
@@ -1894,7 +2016,13 @@ static void menu_item(int id) {
         toggle_grid();
         break;
     case MAC_MENU_ARC:
-        toggle_arc();
+        toggle_arc(0);
+        break;
+    case MAC_MENU_ARC2:
+        toggle_arc(1);
+        break;
+    case MAC_MENU_COMPACT:
+        set_compact(!skin_compact());
         break;
     case MAC_MENU_KEYS:
         toggle_keys();
@@ -1947,7 +2075,8 @@ static void button_action(int control) {
     } else if (control == SKIN_GRID) {
         toggle_grid();
     } else if (control == SKIN_ARC) {
-        toggle_arc();
+        // shift-click: the second arc
+        toggle_arc((SDL_GetModState() & KMOD_SHIFT) != 0 ? 1 : 0);
     } else if (control == SKIN_KEYS) {
         toggle_keys();
     } else if (control == SKIN_CROW) {
@@ -2149,8 +2278,59 @@ static void handle_wheel(const SDL_MouseWheelEvent *w) {
         oled_mouse(px, py, "wheel", delta);
         return;
     }
+    // the performance view shows no knobs to turn
+    if (skin_compact()) {
+        return;
+    }
     int n = c >= SKIN_E1 && c <= SKIN_E3 ? c - SKIN_E1 + 1 : skin_nearest_enc(&geom, px, py);
     post_enc(n, delta);
+}
+
+// View > Performance View: the norns window shows the screen alone (no keys, knobs, buttons),
+// beside the grid and arc windows; from now on and at the next start
+static void set_compact(bool on) {
+    mac_menu_set_compact(on);
+    if (skin_compact() == (on ? 1 : 0)) {
+        return;
+    }
+    // the window keeps its zoom: the new view at the same size per unit as the old one
+    int ow, oh, ww = 0, wh = 0;
+    skin_units(&ow, &oh);
+    if (the_window != NULL) {
+        SDL_GetWindowSize(the_window, &ww, &wh);
+    }
+    double k = the_window != NULL ? fmin((double)ww / ow, (double)wh / oh) : 1;
+    // what the mouse holds on the box goes up first: it is about to disappear
+    if (held_key != 0) {
+        post_key(held_key, 0);
+        held_key = 0;
+    }
+    if (drag_enc != 0 || drag_fader || drag_oled) {
+        drag_enc = 0;
+        drag_fader = drag_oled = false;
+        SDL_CaptureMouse(SDL_FALSE);
+    }
+    skin.button_down = SKIN_NONE;
+    set_hover(SKIN_NONE);
+    skin_set_compact(on);
+    free_layers();
+    int nw, nh;
+    skin_units(&nw, &nh);
+    if (main_saved) {
+        main_before_extras.w = (int)(nw * k);
+        main_before_extras.h = (int)(nh * k);
+    }
+    if (the_window != NULL) {
+        SDL_SetWindowMinimumSize(the_window, nw / 3, nh / 3);
+        if (main_saved) {
+            arrange_windows();
+        } else {
+            SDL_SetWindowSize(the_window, (int)(nw * k), (int)(nh * k));
+            fit_main_window(the_window);
+        }
+    }
+    update_title();
+    redraw(true);
 }
 
 static window_keys_t keys;
@@ -2177,13 +2357,10 @@ static void handle_key(const SDL_KeyboardEvent *k) {
     case WK_HID:
         macos_hid_keyboard_event((uint16_t)out.n, out.value);
         break;
-    case WK_MODE: {
-        SDL_Window *window = SDL_GetWindowFromID(k->windowID);
-        if (window != NULL) {
-            SDL_SetWindowTitle(window, out.value ? MACOS_PRODUCT " · keys" : MACOS_PRODUCT);
-        }
+    case WK_MODE:
+        keys_mode_title = out.value != 0;
+        update_title();
         break;
-    }
     }
 }
 
@@ -2226,7 +2403,9 @@ static void handle_show(int kind, int n, int value) {
 
 static void toggle_window(int which) {
     if (which == SDL_BRIDGE_ARC) {
-        toggle_arc();
+        toggle_arc(0);
+    } else if (which == SDL_BRIDGE_ARC2) {
+        toggle_arc(1);
     } else if (which == SDL_BRIDGE_KEYS) {
         toggle_keys();
     } else if (which == SDL_BRIDGE_CROW) {
@@ -2239,6 +2418,7 @@ static void toggle_window(int which) {
 void sdl_bridge_init(void) {
     main_thread = pthread_self();
     window_keys_init(&keys);
+    arcs_init();
     // until lua says otherwise (lua/core/menu.lua, MIC)
     skin.input = SKIN_INPUT_OFF;
     // keep default SIGINT/SIGTERM behaviour (terminate), as on linux; SDL would otherwise
@@ -2259,6 +2439,7 @@ void sdl_bridge_init(void) {
     toast_event_type = bridge_event_type + 3;
     SDL_EventState(SDL_DROPFILE, SDL_ENABLE);
     skin_set_style(mac_menu_saved_skin() == MAC_SKIN_FLAT ? SKIN_STYLE_FLAT : SKIN_STYLE_DEVICE);
+    skin_set_compact(mac_menu_saved_compact());
     mac_menu_install(menu_item, import_path, note_toast, input_chosen);
     mac_update_install();
 }
@@ -2396,7 +2577,10 @@ void sdl_bridge_run(void) {
             } else if (ev.user.code == DEV_CHOOSE_CLOSE) {
                 mac_menu_choose_file_close();
             } else if (ev.user.code == DEV_ARC_LEDS) {
-                arc_redraw();
+                int i = (int)(intptr_t)ev.user.data1;
+                if (i >= 0 && i < ARC_COUNT) {
+                    arc_redraw(&arcs[i]);
+                }
             } else if (ev.user.code == DEV_CROW_STATE) {
                 crow_redraw();
             } else {
@@ -2432,8 +2616,8 @@ void sdl_bridge_run(void) {
             }
             break;
         case SDL_MOUSEWHEEL:
-            if (is_pane(&arc_pane, ev.wheel.windowID)) {
-                arc_wheel(&ev.wheel);
+            if (varc_t *a = arc_of_window(ev.wheel.windowID)) {
+                arc_wheel(a, &ev.wheel);
             } else if (is_pane(&crow_pane, ev.wheel.windowID)) {
                 crow_wheel(&ev.wheel);
             } else if (!is_pane(&grid_pane, ev.wheel.windowID) && !is_pane(&keys_pane, ev.wheel.windowID)) {
@@ -2444,8 +2628,8 @@ void sdl_bridge_run(void) {
         case SDL_MOUSEBUTTONUP:
             if (is_pane(&grid_pane, ev.button.windowID)) {
                 grid_button(&ev.button);
-            } else if (is_pane(&arc_pane, ev.button.windowID)) {
-                arc_button(&ev.button);
+            } else if (varc_t *a = arc_of_window(ev.button.windowID)) {
+                arc_button(a, &ev.button);
             } else if (is_pane(&crow_pane, ev.button.windowID)) {
                 crow_button(&ev.button);
             } else if (is_pane(&keys_pane, ev.button.windowID)) {
@@ -2457,8 +2641,8 @@ void sdl_bridge_run(void) {
         case SDL_MOUSEMOTION:
             if (is_pane(&grid_pane, ev.motion.windowID)) {
                 grid_motion(&ev.motion);
-            } else if (is_pane(&arc_pane, ev.motion.windowID)) {
-                arc_motion(&ev.motion);
+            } else if (varc_t *a = arc_of_window(ev.motion.windowID)) {
+                arc_motion(a, &ev.motion);
             } else if (is_pane(&crow_pane, ev.motion.windowID)) {
                 crow_motion(&ev.motion);
             } else if (is_pane(&keys_pane, ev.motion.windowID)) {
@@ -2479,11 +2663,15 @@ void sdl_bridge_run(void) {
                 }
                 break;
             }
-            if (is_pane(&arc_pane, id)) {
+            if (varc_t *a = arc_of_window(id)) {
                 if (e == SDL_WINDOWEVENT_CLOSE) {
-                    toggle_arc();
+                    toggle_arc(a->index);
+                } else if (e == SDL_WINDOWEVENT_FOCUS_LOST && a->pushed && a->drag < 0) {
+                    // the right button's release goes to another window
+                    arc_release_all(a);
+                    arc_redraw(a);
                 } else if (repaint) {
-                    arc_redraw();
+                    arc_redraw(a);
                 }
                 break;
             }

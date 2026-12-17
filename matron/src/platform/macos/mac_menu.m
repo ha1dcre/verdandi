@@ -99,10 +99,13 @@ static NornsMenuTarget *target = nil;
 static NSMenuItem *gif_item = nil;
 static NSMenuItem *skin_items[2] = {nil, nil}; // [MAC_SKIN_*]
 static int skin_now = MAC_SKIN_DEVICE;
+static NSMenuItem *compact_item = nil;
+static int compact_now = 0;
 
 // the look is kept with the app's other settings (mac_update.m)
 #define SKIN_DEFAULTS_SUITE @"community.verdandi.app"
 #define SKIN_KEY @"skin"
+#define COMPACT_KEY @"performanceView"
 
 static NSUserDefaults *skin_defaults(void) {
     static NSUserDefaults *d = nil;
@@ -161,6 +164,7 @@ void mac_menu_install(void (*on_item)(int id), void (*on_import)(const char *pat
     add(devices, @"Grid  (F6)", @"", 0, MAC_MENU_GRID);
     add(devices, @"Keyboard  (F7)", @"", 0, MAC_MENU_KEYS);
     add(devices, @"Arc  (F8)", @"", 0, MAC_MENU_ARC);
+    add(devices, @"Second Arc  (shift-F8)", @"", 0, MAC_MENU_ARC2);
     add(devices, @"Crow  (F9)", @"", 0, MAC_MENU_CROW);
     if (app_audio_available()) {
         [devices addItem:[NSMenuItem separatorItem]];
@@ -175,6 +179,9 @@ void mac_menu_install(void (*on_item)(int id), void (*on_import)(const char *pat
     skin_items[MAC_SKIN_DEVICE] = [add(view, @"Device Skin", @"", 0, MAC_MENU_SKIN_DEVICE) retain];
     skin_items[MAC_SKIN_FLAT] = [add(view, @"Dark Flat Skin", @"", 0, MAC_MENU_SKIN_FLAT) retain];
     check_skin();
+    [view addItem:[NSMenuItem separatorItem]];
+    compact_item = [add(view, @"Performance View", @"p", shift_cmd, MAC_MENU_COMPACT) retain];
+    compact_item.state = compact_now ? NSControlStateValueOn : NSControlStateValueOff;
 
     // after the app menu, before SDL's Window menu
     insert(bar, file, 1);
@@ -202,6 +209,17 @@ void mac_menu_set_skin(int skin) {
     skin_now = skin == MAC_SKIN_FLAT ? MAC_SKIN_FLAT : MAC_SKIN_DEVICE;
     check_skin();
     [skin_defaults() setObject:skin_now == MAC_SKIN_FLAT ? @"flat" : @"device" forKey:SKIN_KEY];
+}
+
+int mac_menu_saved_compact(void) {
+    compact_now = [skin_defaults() boolForKey:COMPACT_KEY] ? 1 : 0;
+    return compact_now;
+}
+
+void mac_menu_set_compact(int on) {
+    compact_now = on != 0;
+    compact_item.state = compact_now ? NSControlStateValueOn : NSControlStateValueOff;
+    [skin_defaults() setBool:compact_now != 0 forKey:COMPACT_KEY];
 }
 
 void mac_menu_set_recording(int on) {

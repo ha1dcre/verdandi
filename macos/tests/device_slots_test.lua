@@ -140,6 +140,31 @@ check("arc slots", slots(arc.vports), "monome arc 4 m0000123 | monome arc virtua
 plug("arc", "monome arc virtual", "m0000002")
 check("virtual arc opened: port", port_of(arc.vports, "monome arc virtual m0000002"), 2)
 
+print("-- 6b. two virtual arcs (ARC and the second arc): slots 1 and 2, pushes and turns to each")
+reset({})
+state.resume()
+local va1 = plug("arc", "monome arc virtual", "m0000002")
+local va2 = plug("arc", "monome arc virtual", "m0000003")
+check("two arcs: slots", slots(arc.vports), "monome arc virtual m0000002 | monome arc virtual m0000003 | none | none")
+local a1, a2 = arc.connect(1), arc.connect(2)
+local got = {}
+a1.key = function(n, z) got[#got + 1] = "1:key " .. n .. " " .. z end
+a2.key = function(n, z) got[#got + 1] = "2:key " .. n .. " " .. z end
+a2.delta = function(n, d) got[#got + 1] = "2:delta " .. n .. " " .. d end
+-- matron: arc encoder numbers are 1-based in lua
+_norns.arc.key(va2, 4, 1)
+_norns.arc.key(va2, 4, 0)
+_norns.arc.delta(va2, 1, -3)
+_norns.arc.key(va1, 1, 1)
+check("two arcs: events", table.concat(got, ", "), "2:key 4 1, 2:key 4 0, 2:delta 1 -3, 1:key 1 1")
+unplug(va2)
+check("second arc closed: its slot kept", arc.vports[2].name, "monome arc virtual m0000003")
+check("second arc closed: first stays", port_of(arc.vports, "monome arc virtual m0000002"), 1)
+va2 = plug("arc", "monome arc virtual", "m0000003")
+check("second arc again: slot 2", port_of(arc.vports, "monome arc virtual m0000003"), 2)
+unplug(va1)
+unplug(va2)
+
 print("-- 7. quit saves the slots (_norns.quit from core/norns.lua)")
 -- take the function as written in norns.lua and run it on the stubs
 local src = io.open("lua/core/norns.lua"):read("a")

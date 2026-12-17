@@ -118,6 +118,45 @@ static void test_geom(int w, int h) {
     CHECK(skin_hit(&g, px(&g, 633), py(&g, 481)) == SKIN_NONE, "%dx%d: K2/E2 overlap", w, h);
 }
 
+// the performance view: the screen alone, crisp and centred, nothing to click
+static void test_compact(int w, int h) {
+    skin_set_compact(1);
+    int uw, uh;
+    skin_units(&uw, &uh);
+    CHECK(uw > 600 && uw < 800 && uh > 300 && uh < 450, "compact: %dx%d units", uw, uh);
+    skin_geom_t g;
+    skin_geom(w, h, &g);
+    CHECK(g.oled_px >= 1, "compact %dx%d: oled px %d", w, h, g.oled_px);
+    // the bezel (77,356 417x220) is centred and fills the window but for the frame
+    double bl = px(&g, 77), br = px(&g, 77 + 417), bt = py(&g, 356), bb = py(&g, 356 + 220);
+    CHECK(fabs((bl + br) / 2 - w / 2.0) < 1 && fabs((bt + bb) / 2 - h / 2.0) < 1, "compact %dx%d: bezel not centred", w,
+          h);
+    CHECK(bl >= 0 && br <= w + 0.01 && bt >= 0 && bb <= h + 0.01, "compact %dx%d: bezel overflows", w, h);
+    CHECK((br - bl) > 0.85 * w || (bb - bt) > 0.8 * h, "compact %dx%d: bezel too small", w, h);
+    CHECK(g.oled_x >= bl && g.oled_x + 128 * g.oled_px <= br + 0.5 && g.oled_y >= bt &&
+              g.oled_y + 64 * g.oled_px <= bb + 0.5,
+          "compact %dx%d: oled outside the bezel", w, h);
+    // the full view's oled at the same window size is smaller
+    skin_set_compact(0);
+    skin_geom_t full;
+    skin_geom(w, h, &full);
+    CHECK(g.oled_px >= 2 * full.oled_px, "compact %dx%d: oled %d px, full %d", w, h, g.oled_px, full.oled_px);
+    skin_set_compact(1);
+    // no controls: keys, knobs, buttons, fader are gone
+    for (double x = 0; x < w; x += w / 37.0) {
+        for (double y = 0; y < h; y += h / 23.0) {
+            CHECK(skin_hit(&g, x, y) == SKIN_NONE, "compact %dx%d: control at %.0f,%.0f", w, h, x, y);
+        }
+    }
+    int ox, oy;
+    CHECK(skin_oled_pixel(&g, g.oled_x + 64.5 * g.oled_px, g.oled_y + 32.5 * g.oled_px, &ox, &oy) && ox == 64 &&
+              oy == 32,
+          "compact %dx%d: oled 64,32", w, h);
+    skin_set_compact(0);
+    skin_units(&uw, &uh);
+    CHECK(uw == SKIN_W + 2 * SKIN_MARGIN && uh == SKIN_H + 2 * SKIN_MARGIN, "full: units back");
+}
+
 // a fake menu frame, like the HOME page
 static cairo_surface_t *fake_oled(void) {
     cairo_surface_t *s = cairo_image_surface_create(CAIRO_FORMAT_RGB24, 128, 64);
@@ -213,6 +252,8 @@ static void test_varc(const char *dir) {
         CHECK(cx > 0 && cx < w && cy > 0 && cy < h, "arc: ring %d inside", n);
     }
     CHECK(varc_skin_hit(&g, 2, 2) == -1, "arc: corner hits a ring");
+    // the top to push is inside the knob (55) and well outside the angle's dead centre (8)
+    CHECK(VARC_CAP_R > 16 && VARC_CAP_R < 55 - 10, "arc: push top %.0f", VARC_CAP_R);
     if (dir == NULL) {
         return;
     }
@@ -378,6 +419,7 @@ int main(int argc, char **argv) {
     int sizes[][2] = {{1984, 1324}, {992, 662}, {496, 331}, {2400, 900}, {700, 1200}};
     for (unsigned i = 0; i < sizeof sizes / sizeof sizes[0]; i++) {
         test_geom(sizes[i][0], sizes[i][1]);
+        test_compact(sizes[i][0], sizes[i][1]);
     }
     if (argc > 1) {
         skin_state_t idle = {.hover = SKIN_NONE, .input = SKIN_INPUT_MIC, .button_down = SKIN_NONE, .out_level = 0.6};
@@ -402,6 +444,11 @@ int main(int argc, char **argv) {
         render(argv[1], 1984, 1324, &used, "_used");
         render(argv[1], 992, 662, &idle, "");
         render(argv[1], 992, 662, &toast, "_toast");
+        skin_set_compact(1);
+        int cw, ch;
+        skin_units(&cw, &ch);
+        render(argv[1], cw * 2, ch * 2, &used, "_performance");
+        skin_set_compact(0);
     }
     printf("%s: %d failures\n", failures ? "FAILED" : "ok", failures);
     return failures != 0;

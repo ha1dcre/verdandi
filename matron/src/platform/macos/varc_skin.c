@@ -160,6 +160,11 @@ static void draw_knob(cairo_t *cr, int n, double turns, int down) {
         cairo_arc(cr, cx + cos(t) * (r - 12), cy + sin(t) * (r - 12), 4, 0, 2 * M_PI);
         flat_rgb(cr, FLAT_TEXT, 1);
         cairo_fill(cr);
+        // the top to push
+        cairo_set_line_width(cr, 1.5);
+        cairo_arc(cr, cx, cy, VARC_CAP_R, 0, 2 * M_PI);
+        flat_rgb(cr, down ? FLAT_ACCENT : FLAT_LINE, 1);
+        cairo_stroke(cr);
         return;
     }
     // shadow on the plate
@@ -200,6 +205,13 @@ static void draw_knob(cairo_t *cr, int n, double turns, int down) {
     cairo_set_line_width(cr, 1);
     cairo_arc(cr, cx, cy, top, 0, 2 * M_PI);
     cairo_set_source_rgba(cr, 0, 0, 0, 0.2);
+    cairo_stroke(cr);
+    // the top to push: a shallow groove
+    cairo_arc(cr, cx, cy, VARC_CAP_R, 0, 2 * M_PI);
+    cairo_set_source_rgba(cr, 0, 0, 0, down ? 0.22 : 0.12);
+    cairo_stroke(cr);
+    cairo_arc(cr, cx, cy + 0.8, VARC_CAP_R, 0, M_PI);
+    cairo_set_source_rgba(cr, 1, 1, 1, 0.35);
     cairo_stroke(cr);
 }
 
