@@ -85,7 +85,15 @@ def resolve_linked(name, origin):
                 return os.path.realpath(cand)
         cand = os.path.join(LIBDIR, os.path.basename(leaf))
         return cand if os.path.exists(cand) else None
-    return os.path.realpath(name) if os.path.exists(name) else None
+    if os.path.exists(name):
+        return os.path.realpath(name)
+    # an absolute install name from a prefix that has moved since it was built: the same
+    # library in one of the origin's rpaths (where the linker found it)
+    for rp in rpaths(origin):
+        cand = os.path.join(rp, os.path.basename(name))
+        if os.path.exists(cand):
+            return os.path.realpath(cand)
+    return None
 
 
 def main():
@@ -98,7 +106,7 @@ def main():
                 files.append(p)
 
     # copy dependencies (transitively) into LIBDIR; leaf name = basename of the install name
-    queue, seen, origin_of = list(files), set(files), {}
+    queue, seen, origin_of, missing = list(files), set(files), {}, []
     while queue:
         f = queue.pop()
         for name in deps(f):
@@ -112,6 +120,7 @@ def main():
             if src is None:
                 if not os.path.exists(dest):
                     print('bundle_dylibs: cannot resolve %s (from %s)' % (name, f), file=sys.stderr)
+                    missing.append(name)
                 continue
             if not src.startswith(ROOT) or src != dest:
                 if not os.path.exists(dest):
@@ -146,6 +155,9 @@ def main():
     for f in sorted(set(files), key=lambda p: -p.count('/')):
         run('codesign', '--force', '--sign', '-', f)
     print('bundle_dylibs: %d files, %d libraries in %s' % (len(set(files)), len(os.listdir(LIBDIR)), LIBDIR))
+    if missing:
+        # the app would not start without them
+        sys.exit('bundle_dylibs: %d libraries missing: %s' % (len(missing), ' '.join(sorted(set(missing)))))
 
 
 main()
