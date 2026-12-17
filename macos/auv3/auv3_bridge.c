@@ -105,7 +105,30 @@ static void on_shutdown(void *arg) {
     exit(0);
 }
 
+// The AU can already be streaming when crone and its default routes appear
+// (or reappear after SYSTEM > RESTART). Only notify from JACK callbacks.
+static atomic_bool routing_changed = false;
+
+static void on_port(jack_port_id_t port, int registered, void *arg) {
+    (void)port;
+    (void)registered;
+    (void)arg;
+    atomic_store(&routing_changed, true);
+}
+
+static int on_graph(void *arg) {
+    (void)arg;
+    atomic_store(&routing_changed, true);
+    return 0;
+}
+
 static void save_and_disconnect(const char *src, const char *dst) {
+    for (int i = 0; i < n_saved; i++) {
+        if (!strcmp(saved[i][0], src) && !strcmp(saved[i][1], dst)) {
+            jack_disconnect(client, src, dst);
+            return;
+        }
+    }
     if (n_saved < MAX_LINKS && jack_disconnect(client, src, dst) == 0) {
         snprintf(saved[n_saved][0], PORT_NAME, "%s", src);
         snprintf(saved[n_saved][1], PORT_NAME, "%s", dst);
@@ -116,17 +139,20 @@ static void save_and_disconnect(const char *src, const char *dst) {
 // crone's main inputs and outputs: take them over from the audio interface
 static void rewire_to_au(void) {
     char name[64];
-    n_saved = 0;
     for (int c = 0; c < NB_CHANNELS; c++) {
         snprintf(name, sizeof(name), "crone:input_%d", c + 1);
         jack_port_t *in = jack_port_by_name(client, name);
         if (in != NULL) {
             const char **src = jack_port_get_all_connections(client, in);
             for (int i = 0; src != NULL && src[i] != NULL; i++) {
-                save_and_disconnect(src[i], name);
+                if (strcmp(src[i], jack_port_name(to_crone[c])) != 0) {
+                    save_and_disconnect(src[i], name);
+                }
             }
             jack_free(src);
-            jack_connect(client, jack_port_name(to_crone[c]), name);
+            if (!jack_port_connected_to(to_crone[c], name)) {
+                jack_connect(client, jack_port_name(to_crone[c]), name);
+            }
         }
         snprintf(name, sizeof(name), "crone:output_%d", c + 1);
         jack_port_t *out = jack_port_by_name(client, name);
@@ -138,7 +164,9 @@ static void rewire_to_au(void) {
                 }
             }
             jack_free(dst);
-            jack_connect(client, name, jack_port_name(from_crone[c]));
+            if (!jack_port_connected_to(from_crone[c], name)) {
+                jack_connect(client, name, jack_port_name(from_crone[c]));
+            }
         }
     }
 }
@@ -261,6 +289,8 @@ int main(void) {
     }
     jack_set_process_callback(client, process, NULL);
     jack_set_buffer_size_callback(client, on_buffer_size, NULL);
+    jack_set_port_registration_callback(client, on_port, NULL);
+    jack_set_graph_order_callback(client, on_graph, NULL);
     jack_on_shutdown(client, on_shutdown, NULL);
     if (jack_activate(client) != 0) {
         fprintf(stderr, "auv3_bridge: cannot activate\n");
@@ -358,6 +388,9 @@ int main(void) {
             activate(rate, daw_block, margin);
         }
         bc_t *a = atomic_load(&adapter);
+        if (a != NULL && atomic_exchange(&routing_changed, false)) {
+            rewire_to_au();
+        }
         for (int c = 0; c < NB_CHANNELS; c++) {
             memcpy(in[c], pkt + sizeof(h) + c * NB_BLOCK * sizeof(float), NB_BLOCK * sizeof(float));
         }
