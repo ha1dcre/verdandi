@@ -544,31 +544,32 @@ back into the track.</p>
   <li>start <b>Verdandi</b> (the plugin talks to it; norns keeps running in its own window).</li>
   <li>in your DAW, insert <b>Verdandi</b> on a track &mdash; in Logic as an Audio FX or
       MIDI-controlled effect, in Ableton Live / Bitwig / Reaper from the Audio Unit plugins.</li>
-  <li>press play. the plugin window shows <i>connected</i>. while the DAW plays through the
-      plugin, norns hears the track instead of your audio interface and plays into the track
-      instead of your speakers. when the DAW stops, norns goes back to the interface.</li>
+  <li>press play and look for <i>connected</i> in the plugin window. while the DAW sends
+      audio through the plugin, norns takes its input from the track and returns its output
+      to the track. some hosts keep processing audio after you press stop. remove the plugin
+      to return to the standalone audio routing.</li>
   <li>MIDI sent to the plugin track reaches norns as the MIDI device <b>Verdandi AUv3</b>
       (choose it in a script's MIDI settings or in SYSTEM &rarr; DEVICES).</li>
 </ol>
 <h3 id="auv3-timing">latency and timing</h3>
-<p>the way through norns and back takes a fixed time, and the plugin tells the DAW exactly how
-long, so the DAW's delay compensation puts norns' output back on the grid: a note norns plays on a
-beat lands on that beat in the DAW. the plugin window shows the number (in samples and ms). it
-grows with</p>
-<ul>
-  <li>the DAW's buffer size, counted twice (Live: Settings &rarr; Audio &rarr; Buffer Size),</li>
-  <li>Verdandi's own period, counted twice (SYSTEM &rarr; AUDIO &rarr; period; 128 is a good
-      choice when working in a DAW),</li>
-  <li>and the plugin's <b>safety buffer</b> (in the plugin window; it is also a plugin parameter,
-      so the DAW saves it with the project): 64 to 2048 samples, counted one and a half times.</li>
-</ul>
-<p>with a DAW buffer of 128 and a period of 128 at 48&nbsp;kHz the whole way takes about
-22&nbsp;ms with the default safety buffer of 256, about 16&nbsp;ms with 64. start with the
-default; if the plugin window counts
-<i>dropouts</i> while you play, choose the next bigger one; if it stays at 0, try a smaller one.
-norns follows the DAW's sample rate (it resamples internally, also 44.1&nbsp;kHz against
-48&nbsp;kHz) and its clock drift. use one Verdandi plugin at a time. if Verdandi is not running,
-the plugin passes audio through unchanged.</p>
+<p>the plugin window shows the delay through Verdandi in samples and milliseconds. the
+plugin reports this delay to the DAW for playback compensation. when monitoring a live
+instrument, allow extra time for the audio interface, the DAW and other effects in the signal path.</p>
+<p><b>starting settings for Ableton Live</b></p>
+<ol>
+  <li>in Live, open <b>Settings &rarr; Audio</b> and set <b>Buffer Size</b> to 128 samples.</li>
+  <li>in Verdandi, open <b>SYSTEM &rarr; AUDIO</b> and set <b>BUFFER</b> to 64 frames.
+      select <b>APPLY</b> and press <b>K3</b>. this restarts the audio engine, so do it
+      before recording or playing live.</li>
+  <li>in the Verdandi plugin window, set <b>safety buffer</b> to 128 samples. save the
+      Live Set to keep this choice. a new instance starts at 256 samples.</li>
+</ol>
+<p>at 44.1&nbsp;kHz, Live 12 reported <b>16.3&nbsp;ms</b> of plugin latency with these settings.
+a safety buffer of 64 reduced that to 14.1&nbsp;ms, but we saw an occasional dropout.
+test with your own script and set. if the <i>dropouts</i> count keeps rising or you hear
+clicks, raise the safety buffer one step. if necessary, try 128 frames in Verdandi too.</p>
+<p>use one Verdandi plugin at a time. the plugin resamples audio when the DAW and norns
+run at different rates. if Verdandi is closed, the plugin passes audio through unchanged.</p>
 
 <h3 id="auv3-clock">the host clock</h3>
 <p>PARAMETERS &rarr; CLOCK &rarr; source <b>host</b> makes the DAW the norns clock: its tempo,
