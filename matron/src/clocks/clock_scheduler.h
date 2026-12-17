@@ -17,6 +17,7 @@ bool clock_scheduler_schedule_sleep(int thread_id, double seconds);
 void clock_scheduler_clear(int thread_id);
 void clock_scheduler_clear_all();
 void clock_scheduler_reschedule_sync_events();
+void clock_scheduler_reschedule_sync_events_from(double beat);
 void clock_scheduler_reset_sync_events();
 
 #ifdef NORNS_TEST

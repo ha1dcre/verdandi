@@ -2,8 +2,9 @@
  * auv3_bridge.c
  *
  * the norns side of the AUv3: a jack client that receives the DAW's audio from the AU over
- * UDP (127.0.0.1, see bridge_protocol.h), resamples between the DAW clock and the jack clock
- * (jack's adapter), and answers each block with norns' output. while an AU is rendering,
+ * UDP (127.0.0.1, see bridge_protocol.h), crosses from the DAW clock to the jack clock with a
+ * fixed, known latency (bridge_core.c), and answers each block with norns' output. the host's
+ * tempo and beat go on to matron's "host" clock source (clock_host.h). while an AU is rendering,
  * crone's inputs come from the DAW instead of the audio interface and crone's main output
  * goes to the DAW instead of the speakers; when it stops (bye or 1 s of silence) the original
  * connections come back. MIDI from the DAW appears as the CoreMIDI source "Verdandi AUv3".
@@ -15,7 +16,9 @@
 #include <arpa/inet.h>
 #include <errno.h>
 #include <jack/jack.h>
-#include <jack/net.h>
+#include <mach/mach.h>
+#include <mach/mach_time.h>
+#include <mach/thread_policy.h>
 #include <netinet/in.h>
 #include <signal.h>
 #include <stdatomic.h>
@@ -27,7 +30,9 @@
 #include <time.h>
 #include <unistd.h>
 
+#include "bridge_core.h"
 #include "bridge_protocol.h"
+#include "clock_host.h"
 
 #define IDLE_TIMEOUT_MS 1000
 #define MAX_LINKS 16
@@ -36,7 +41,9 @@
 static jack_client_t *client;
 static jack_port_t *to_crone[NB_CHANNELS];   // our outputs -> crone:input_N
 static jack_port_t *from_crone[NB_CHANNELS]; // crone:output_N -> our inputs
-static _Atomic(jack_adapter_t *) adapter = NULL;
+static _Atomic(bc_t *) adapter = NULL;
+static atomic_bool reconfigure = false; // jack's period changed
+static _Atomic uint32_t period_in_use = 0;
 
 static MIDIClientRef midi_client;
 static MIDIEndpointRef midi_source;
@@ -44,6 +51,20 @@ static MIDIEndpointRef midi_source;
 // connections we replaced while active: src -> dst pairs
 static char saved[MAX_LINKS][2][PORT_NAME];
 static int n_saved = 0;
+
+// this loop answers the DAW within one host buffer: schedule it like an audio thread
+static void make_realtime(double period_s) {
+    mach_timebase_info_data_t tb;
+    mach_timebase_info(&tb);
+    double ticks_per_s = 1e9 * tb.denom / tb.numer;
+    thread_time_constraint_policy_data_t policy;
+    policy.period = (uint32_t)(period_s * ticks_per_s);
+    policy.computation = (uint32_t)(0.0003 * ticks_per_s);
+    policy.constraint = (uint32_t)(period_s * ticks_per_s);
+    policy.preemptible = 1;
+    thread_policy_set(mach_thread_self(), THREAD_TIME_CONSTRAINT_POLICY, (thread_policy_t)&policy,
+                      THREAD_TIME_CONSTRAINT_POLICY_COUNT);
+}
 
 static double now_ms(void) {
     struct timespec ts;
@@ -58,7 +79,7 @@ static int process(jack_nframes_t nframes, void *arg) {
         to[c] = (float *)jack_port_get_buffer(to_crone[c], nframes);
         from[c] = (float *)jack_port_get_buffer(from_crone[c], nframes);
     }
-    jack_adapter_t *a = atomic_load(&adapter);
+    bc_t *a = atomic_load(&adapter);
     if (a == NULL) {
         for (int c = 0; c < NB_CHANNELS; c++) {
             memset(to[c], 0, nframes * sizeof(float));
@@ -66,7 +87,16 @@ static int process(jack_nframes_t nframes, void *arg) {
         return 0;
     }
     // into the jack graph (to crone), out of it (from crone)
-    jack_adapter_pull_and_push(a, to, from, nframes);
+    bc_jack_cycle(a, jack_last_frame_time(client), to, (const float *const *)from, nframes);
+    return 0;
+}
+
+static int on_buffer_size(jack_nframes_t nframes, void *arg) {
+    (void)arg;
+    // jack also calls this once at activation, with the period we already use
+    if (nframes != atomic_load(&period_in_use)) {
+        atomic_store(&reconfigure, true);
+    }
     return 0;
 }
 
@@ -127,28 +157,78 @@ static void rewire_back(void) {
     n_saved = 0;
 }
 
-static void activate(uint32_t sample_rate) {
-    jack_adapter_t *a = jack_create_adapter(NB_CHANNELS, NB_CHANNELS, NB_BLOCK, sample_rate,
-                                            jack_get_buffer_size(client), jack_get_sample_rate(client));
+static void activate(uint32_t sample_rate, uint32_t daw_block, uint32_t margin) {
+    // the bridge feeds crone and listens to it: a loop in jack's graph, one period late
+    uint32_t period = jack_get_buffer_size(client);
+    atomic_store(&period_in_use, period);
+    bc_t *a = bc_create(sample_rate, jack_get_sample_rate(client), period, period, daw_block, margin);
     if (a == NULL) {
-        fprintf(stderr, "auv3_bridge: cannot create adapter (%u Hz)\n", sample_rate);
+        fprintf(stderr, "auv3_bridge: cannot create the bridge (%u Hz, period %u)\n", sample_rate,
+                jack_get_buffer_size(client));
         return;
     }
-    atomic_store(&adapter, a);
-    rewire_to_au();
-    fprintf(stderr, "auv3_bridge: AU connected (%u Hz), norns audio goes through the DAW\n", sample_rate);
+    bool rewire = atomic_load(&adapter) == NULL;
+    bc_t *old = atomic_exchange(&adapter, a);
+    if (old != NULL) {
+        // let a running process cycle finish with the old one
+        usleep(20000);
+        bc_destroy(old);
+    }
+    if (rewire) {
+        rewire_to_au();
+    }
+    fprintf(stderr,
+            "auv3_bridge: AU connected (%u Hz, host block %u, jack period %u, safety %u): latency %u frames "
+            "(%.1f ms), norns audio goes through the DAW\n",
+            sample_rate, daw_block, jack_get_buffer_size(client), margin, bc_latency(a),
+            1000.0 * bc_latency(a) / sample_rate);
 }
 
 static void deactivate(void) {
-    jack_adapter_t *a = atomic_exchange(&adapter, NULL);
+    bc_t *a = atomic_exchange(&adapter, NULL);
     if (a == NULL) {
         return;
     }
     rewire_back();
-    // let a running process cycle finish with the old adapter
+    // let a running process cycle finish with the old one
     usleep(100000);
-    jack_destroy_adapter(a);
+    bc_destroy(a);
     fprintf(stderr, "auv3_bridge: AU gone, norns audio back on the audio interface\n");
+}
+
+// the host clock for matron (clock_host.cc), at most every few ms
+static int clock_sock = -1;
+static struct sockaddr_in clock_addr;
+static double clock_last_ms = 0;
+static uint32_t clock_last_frame = 0;
+
+static void clock_send(const bc_clock_t *c, uint32_t flags) {
+    if (clock_sock < 0) {
+        return;
+    }
+    clock_host_msg_t m = {CLOCK_HOST_MAGIC, 0, 0, 0, 0, 0};
+    if (c != NULL) {
+        m.jack_frame = c->jack_frame;
+        m.beat = c->beat;
+        m.tempo = c->tempo;
+    }
+    m.flags = flags;
+    sendto(clock_sock, &m, sizeof(m), 0, (struct sockaddr *)&clock_addr, sizeof(clock_addr));
+}
+
+static void clock_forward(bc_t *a) {
+    bc_clock_t c;
+    double t = now_ms();
+    if (a == NULL || t - clock_last_ms < 4 || !bc_clock(a, &c) || c.jack_frame == clock_last_frame) {
+        return;
+    }
+    clock_last_ms = t;
+    clock_last_frame = c.jack_frame;
+    uint32_t flags = CLOCK_HOST_CONNECTED;
+    if (c.flags & NB_HOST_PLAYING) {
+        flags |= CLOCK_HOST_PLAYING;
+    }
+    clock_send(&c, flags);
 }
 
 #pragma clang diagnostic push
@@ -180,11 +260,14 @@ int main(void) {
         from_crone[c] = jack_port_register(client, name, JACK_DEFAULT_AUDIO_TYPE, JackPortIsInput, 0);
     }
     jack_set_process_callback(client, process, NULL);
+    jack_set_buffer_size_callback(client, on_buffer_size, NULL);
     jack_on_shutdown(client, on_shutdown, NULL);
     if (jack_activate(client) != 0) {
         fprintf(stderr, "auv3_bridge: cannot activate\n");
         return 1;
     }
+    atomic_store(&period_in_use, jack_get_buffer_size(client));
+    atomic_store(&reconfigure, false);
 
     if (MIDIClientCreate(CFSTR("Verdandi AUv3 bridge"), NULL, NULL, &midi_client) != noErr ||
         MIDISourceCreate(midi_client, CFSTR("Verdandi AUv3"), &midi_source) != noErr) {
@@ -204,6 +287,13 @@ int main(void) {
     struct timeval tv = {0, 200000};
     setsockopt(sock, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
     fprintf(stderr, "auv3_bridge: waiting for the AU on 127.0.0.1:%d\n", port);
+    make_realtime(jack_get_buffer_size(client) / (double)jack_get_sample_rate(client));
+
+    clock_sock = socket(AF_INET, SOCK_DGRAM, 0);
+    clock_addr.sin_family = AF_INET;
+    clock_addr.sin_port =
+        htons(getenv("NORNS_HOST_CLOCK_PORT") ? atoi(getenv("NORNS_HOST_CLOCK_PORT")) : CLOCK_HOST_PORT);
+    clock_addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
 
     uint8_t pkt[NB_MAX_PACKET];
     float in[NB_CHANNELS][NB_BLOCK], out[NB_CHANNELS][NB_BLOCK];
@@ -212,7 +302,9 @@ int main(void) {
         inp[c] = in[c];
         outp[c] = out[c];
     }
-    uint32_t rate = 0;
+    uint32_t rate = 0, daw_block = 0, margin = 0, next_seq = 0;
+    bool debug = getenv("NORNS_AUV3_DEBUG") != NULL;
+    double debug_ms = 0;
     double last = 0;
 
     for (;;) {
@@ -222,6 +314,7 @@ int main(void) {
         if (n < (ssize_t)sizeof(nb_header_t)) {
             if (atomic_load(&adapter) != NULL && now_ms() - last > IDLE_TIMEOUT_MS) {
                 deactivate();
+                clock_send(NULL, 0);
                 rate = 0;
             }
             continue;
@@ -240,27 +333,59 @@ int main(void) {
         }
         if (h.type == NB_BYE) {
             deactivate();
+            clock_send(NULL, 0);
             rate = 0;
             continue;
         }
         if (h.type != NB_AUDIO || h.frames != NB_BLOCK || n != (ssize_t)(sizeof(h) + NB_AUDIO_BYTES(NB_BLOCK))) {
             continue;
         }
-        if (h.sample_rate != rate) {
-            deactivate();
+        // a new configuration: sample rate, a bigger host block, the safety setting, jack's period.
+        // the host block only grows, so a host that varies its calls settles after one change.
+        uint32_t want_block = h.daw_block > daw_block ? h.daw_block : daw_block;
+        // the AU started over (new render resources): its block numbers begin again at 0
+        bool restarted = rate != 0 && (int32_t)(h.seq - next_seq) < -64;
+        next_seq = h.seq + 1;
+        if (h.sample_rate != rate || want_block != daw_block || h.margin != margin || restarted ||
+            atomic_exchange(&reconfigure, false)) {
+            if (h.sample_rate != rate || restarted) {
+                deactivate();
+                want_block = h.daw_block;
+            }
             rate = h.sample_rate;
-            activate(rate);
+            daw_block = want_block;
+            margin = h.margin;
+            activate(rate, daw_block, margin);
         }
-        jack_adapter_t *a = atomic_load(&adapter);
+        bc_t *a = atomic_load(&adapter);
         for (int c = 0; c < NB_CHANNELS; c++) {
             memcpy(in[c], pkt + sizeof(h) + c * NB_BLOCK * sizeof(float), NB_BLOCK * sizeof(float));
         }
-        if (a == NULL || jack_adapter_push_and_pull(a, inp, outp, NB_BLOCK) != 0) {
+        if (a != NULL) {
+            bc_host_t host = {h.flags, h.tempo, h.beat};
+            bc_daw_block(a, (int64_t)h.seq * NB_BLOCK, jack_frame_time(client), (const float *const *)inp, outp,
+                         &host);
+            h.latency = bc_latency(a);
+            h.underruns = bc_underruns(a);
+            h.flags = bc_settled(a) ? NB_SETTLED : 0;
+        } else {
             memset(out, 0, sizeof(out));
+            h.latency = 0;
+            h.underruns = 0;
+            h.flags = 0;
         }
+        memcpy(pkt, &h, sizeof(h));
         for (int c = 0; c < NB_CHANNELS; c++) {
             memcpy(pkt + sizeof(h) + c * NB_BLOCK * sizeof(float), out[c], NB_BLOCK * sizeof(float));
         }
         sendto(sock, pkt, sizeof(h) + NB_AUDIO_BYTES(NB_BLOCK), 0, (struct sockaddr *)&from, flen);
+        clock_forward(a);
+        if (debug && a != NULL && now_ms() - debug_ms > 1000) {
+            debug_ms = now_ms();
+            uint32_t cap, ans;
+            bc_underruns_split(a, &cap, &ans);
+            fprintf(stderr, "auv3_bridge: fill %.1f (target %.1f), clock ratio %.6f, dropouts %u in / %u out\n",
+                    bc_fill(a), bc_target_fill(a), bc_step(a) * jack_get_sample_rate(client) / rate, cap, ans);
+        }
     }
 }

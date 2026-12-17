@@ -133,6 +133,61 @@ TEST_CASE("scheduler") {
         CHECK(seen == true);
     }
 
+    SUBCASE("host jump back: a coroutine between two syncs does not hang") {
+        g_posted.clear();
+        g_beats = 32.0;
+        clock_scheduler_clear_all();
+
+        CHECK(clock_scheduler_schedule_sync(11, 1.0, 0.0) == true);
+        g_beats = 33.1;
+        wait_ms(20);
+        // the coroutine runs (not waiting) while the host loops back to beat 0
+        clock_scheduler_reschedule_sync_events_from(0.0);
+        g_beats = 0.05;
+        g_posted.clear();
+        CHECK(clock_scheduler_schedule_sync(11, 1.0, 0.0) == true);
+        wait_ms(20);
+        int resumes = 0;
+        {
+            std::lock_guard<std::mutex> lk(g_ev_mtx);
+            for (const auto &e : g_posted) {
+                if (e.type == EVENT_CLOCK_RESUME && e.thread_id == 11) {
+                    resumes++;
+                }
+            }
+        }
+        // the loop's first beat (0) fires, not beat 34
+        CHECK(resumes == 1);
+    }
+
+    SUBCASE("host jump ahead: no burst of the skipped beats") {
+        g_posted.clear();
+        g_beats = 2.0;
+        clock_scheduler_clear_all();
+
+        CHECK(clock_scheduler_schedule_sync(12, 1.0, 0.0) == true);
+        g_beats = 3.1;
+        wait_ms(20);
+        clock_scheduler_reschedule_sync_events_from(100.0);
+        g_beats = 100.5;
+        g_posted.clear();
+        int resumes = 0;
+        for (int i = 0; i < 5; i++) {
+            clock_scheduler_schedule_sync(12, 1.0, 0.0);
+            wait_ms(10);
+        }
+        {
+            std::lock_guard<std::mutex> lk(g_ev_mtx);
+            for (const auto &e : g_posted) {
+                if (e.type == EVENT_CLOCK_RESUME && e.thread_id == 12) {
+                    resumes++;
+                }
+            }
+        }
+        // beat 100 once; 101 is not there yet
+        CHECK(resumes == 1);
+    }
+
     SUBCASE("clear all is thread-safe with active background thread") {
         g_posted.clear();
         g_now = 0.0;

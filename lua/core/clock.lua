@@ -99,16 +99,21 @@ clock.cleanup = function()
 end
 
 --- select the sync source.
--- @tparam string source "internal", "midi", or "link"
+-- @tparam string source "internal", "midi", "link", "crow", or "host" (the DAW around the
+-- Verdandi AUv3: its tempo, beat and transport)
 clock.set_source = function(source)
   if type(source) == "number" then
-    _norns.clock_set_source(util.clamp(source-1,0,3)) -- lua list is 1-indexed
+    _norns.clock_set_source(util.clamp(source-1,0,4)) -- lua list is 1-indexed
   elseif source == "internal" then
     _norns.clock_set_source(0)
   elseif source == "midi" then
     _norns.clock_set_source(1)
   elseif source == "link" then
     _norns.clock_set_source(2)
+  elseif source == "crow" then
+    _norns.clock_set_source(3)
+  elseif source == "host" then
+    _norns.clock_set_source(4)
   else
     error("unknown clock source: "..source)
   end
@@ -216,7 +221,7 @@ function clock.add_params()
   local send_midi_clock = {}
   params:add_group("CLOCK", 29)
 
-  params:add_option("clock_source", "source", {"internal", "midi", "link", "crow"},
+  params:add_option("clock_source", "source", {"internal", "midi", "link", "crow", "host"},
     norns.state.clock.source)
   params:set_action("clock_source",
     function(x)

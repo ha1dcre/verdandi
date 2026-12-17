@@ -26,6 +26,9 @@ extern uint32_t jack_client_get_xrun_count();
 // tracks wraparound to maintain a monotonic 64-bit frame counter.
 extern double jack_client_get_current_time();
 
+// jack's current frame time (jack_frame_time), 32 bits, wraps
+extern uint32_t jack_client_get_frame_time();
+
 extern const char **jack_client_get_input_ports();
 extern const char **jack_client_get_output_ports();
 extern const char **jack_client_get_port_connections(const char *port_name);

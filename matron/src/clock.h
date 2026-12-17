@@ -13,6 +13,7 @@ typedef enum {
     CLOCK_SOURCE_MIDI = 1,
     CLOCK_SOURCE_LINK = 2,
     CLOCK_SOURCE_CROW = 3,
+    CLOCK_SOURCE_HOST = 4, // the DAW around the AUv3 (clocks/clock_host.h)
 } clock_source_t;
 
 typedef struct {
@@ -31,6 +32,10 @@ double clock_get_reference_tempo(clock_reference_t *reference);
 void clock_start_from_source(clock_source_t source);
 void clock_stop_from_source(clock_source_t source);
 void clock_reschedule_sync_events_from_source(clock_source_t source);
+// the next syncs counted from `beat` (a sync exactly on it still fires)
+void clock_reschedule_sync_events_from_source_at(clock_source_t source, double beat);
+// clock.transport.start, without clock_start_from_source's reset of the syncs to beat 0
+void clock_post_start_from_source(clock_source_t source);
 void clock_set_source(clock_source_t source);
 
 double clock_get_beats();
