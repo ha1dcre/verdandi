@@ -29,6 +29,8 @@ enum {
     MAC_MENU_CROW,
     MAC_MENU_SKIN_DEVICE, // View: the windows drawn as the hardware
     MAC_MENU_SKIN_FLAT,   // View: dark flat
+    MAC_MENU_ARC2,        // a second arc beside the first
+    MAC_MENU_COMPACT,     // View: the performance view (the screen without the box) on/off
 };
 
 // the look checked in View (SKIN_STYLE_*)
@@ -73,6 +75,12 @@ extern int mac_menu_saved_skin(void);
 
 // check this look in View and keep it for the next start
 extern void mac_menu_set_skin(int skin);
+
+// the performance view chosen last time (0 if never); before mac_menu_install
+extern int mac_menu_saved_compact(void);
+
+// check or uncheck View > Performance View and keep it for the next start
+extern void mac_menu_set_compact(int on);
 
 // the GIF item says "Stop" while recording
 extern void mac_menu_set_recording(int on);

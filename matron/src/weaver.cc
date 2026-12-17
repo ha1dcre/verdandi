@@ -3644,7 +3644,7 @@ int _open_url(lua_State *l) {
 /***
  * macOS: open or close a virtual device window
  * @function grid_window
- * @tparam string which "grid" (also with no argument), "arc", "keys" or "crow"
+ * @tparam string which "grid" (also with no argument), "arc", "arc2" (a second arc), "keys" or "crow"
  */
 int _grid_window(lua_State *l) {
     int which = SDL_BRIDGE_GRID;
@@ -3652,6 +3652,8 @@ int _grid_window(lua_State *l) {
         const char *s = luaL_checkstring(l, 1);
         if (strcmp(s, "arc") == 0) {
             which = SDL_BRIDGE_ARC;
+        } else if (strcmp(s, "arc2") == 0) {
+            which = SDL_BRIDGE_ARC2;
         } else if (strcmp(s, "keys") == 0) {
             which = SDL_BRIDGE_KEYS;
         } else if (strcmp(s, "crow") == 0) {
