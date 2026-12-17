@@ -133,6 +133,40 @@ static int run(double rate, uint32_t block, int margin_index, int au_port, int c
 int main(int argc, char **argv) {
     int au_port = argc > 1 ? atoi(argv[1]) : 10290;
     int clock_port = argc > 2 ? atoi(argv[2]) : 10292;
+    // A DAW may still be rendering when Verdandi restarts. Let the AU connect
+    // before crone even exists, then check both directions on both channels.
+    Bridge early;
+    early.start(48000, 256, (uint16_t)au_port);
+    float silence[256] = {}, left[256], right[256];
+    auto render = [&] {
+        early.process(silence, silence, left, right, 256, NB_HOST_TEMPO, 120, 0);
+        usleep(5333);
+    };
+    for (int i = 0; i < 150 && !early.connected(); ++i) {
+        render();
+    }
+    if (!early.connected()) {
+        printf("FAIL AU did not connect before crone startup\n");
+        early.stop();
+        return 1;
+    }
+    // A scheduled parameter change from the DAW must reach both the AU and
+    // the bridge. Wait for the round trip, including the new reported latency.
+    uint32_t previous = early.latencyFrames();
+    AURenderEvent change = {};
+    change.parameter.eventType = AURenderEventParameter;
+    change.parameter.parameterAddress = 0;
+    change.parameter.value = 1; // 256 -> 128 samples
+    early.handleEvents(&change);
+    for (int i = 0; i < 150 && early.latencyFrames() + 192 != previous; ++i) {
+        render();
+    }
+    if (early.marginIndex() != 1 || early.latencyFrames() + 192 != previous) {
+        printf("FAIL scheduled safety buffer: latency %u -> %u\n", previous, early.latencyFrames());
+        early.stop();
+        return 1;
+    }
+    printf("ok   scheduled safety buffer: latency %u -> %u\n", previous, early.latencyFrames());
     jack_client_t *client = jack_client_open("crone", JackNoStartServer, NULL);
     if (client == NULL) {
         printf("FAIL no jack server (JACK_DEFAULT_SERVER=%s)\n", getenv("JACK_DEFAULT_SERVER"));
@@ -149,6 +183,20 @@ int main(int argc, char **argv) {
     jack_activate(client);
     printf("jack %u Hz, period %u\n", jack_get_sample_rate(client), jack_get_buffer_size(client));
 
+    bool routed = false;
+    for (int i = 0; i < 150 && !routed; ++i) {
+        render();
+        routed = jack_port_connected_to(crone_in[0], "auv3:out_1") && jack_port_connected_to(crone_in[1], "auv3:out_2") &&
+                 jack_port_connected_to(crone_out[0], "auv3:in_1") && jack_port_connected_to(crone_out[1], "auv3:in_2");
+    }
+    early.stop();
+    if (!routed) {
+        printf("FAIL AU connected before crone but stereo routing never came up\n");
+        jack_client_close(client);
+        return 1;
+    }
+    printf("ok   stereo routing after late crone startup\n");
+    usleep(1500000);
     int fails = 0;
     fails += run(48000, 256, 2, au_port, clock_port);
     usleep(1500000); // the bridge lets go after a bye; next run connects anew

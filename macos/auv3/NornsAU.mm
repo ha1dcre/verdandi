@@ -255,6 +255,21 @@ class Bridge {
     uint32_t underruns() const { return underruns_.load() + late_.load(); }
     uint32_t hostBlock() const { return hostBlock_.load(); }
     void setMarginIndex(int i) { margin_.store(i < 0 ? 0 : i >= NB_N_MARGINS ? NB_N_MARGINS - 1 : i); }
+    int marginIndex() const { return margin_.load(); }
+
+    // Hosts can schedule the indexed buffer control on the render thread instead
+    // of writing the parameter tree. A latency change applies to a whole block.
+    void handleEvents(const AURenderEvent *events) {
+        for (auto ev = events; ev != nullptr; ev = ev->head.next) {
+            if (ev->head.eventType == AURenderEventMIDI) {
+                midi(ev->MIDI.data, ev->MIDI.length);
+            } else if ((ev->head.eventType == AURenderEventParameter || ev->head.eventType == AURenderEventParameterRamp) &&
+                       ev->parameter.parameterAddress == 0) {
+                setMarginIndex((int)lrintf(ev->parameter.value));
+            }
+        }
+    }
+
     double tempo() const { return tempo_.load(); }
     bool playing() const { return playing_.load(); }
 
@@ -318,12 +333,13 @@ class Bridge {
             // the own latency follows the biggest host buffer so far: set by the first render
             // call (before any answer is placed), afterwards it only grows
             uint32_t block = hostBlock_.load();
+            int margin = margin_.load();
             if (block > 0) {
-                uint32_t own = ceil_block(block) + NB_BLOCK + kMargins[margin_.load()] / 2;
-                if (!sized || own > ownLatency_.load() || margin_.load() != lastMargin) {
+                uint32_t own = ceil_block(block) + NB_BLOCK + kMargins[margin] / 2;
+                if (!sized || own > ownLatency_.load() || margin != lastMargin) {
                     ownLatency_.store(own);
                     sized = true;
-                    lastMargin = margin_.load();
+                    lastMargin = margin;
                 }
             }
             while (toNorns_.available() >= NB_BLOCK) {
@@ -336,7 +352,7 @@ class Bridge {
                 h.seq = seq++;
                 h.sample_rate = rate_;
                 h.daw_block = (uint16_t)(hostBlock_.load() > 8192 ? 8192 : hostBlock_.load());
-                h.margin = kMargins[margin_.load()];
+                h.margin = kMargins[margin];
                 Transport t;
                 if (transport_.at(pos, &t)) {
                     h.flags = t.flags;
@@ -503,15 +519,13 @@ struct HostBlocks {
     _buffer.value = NB_DEFAULT_MARGIN_INDEX;
     self.parameterTree = [AUParameterTree createTreeWithChildren:@[ _buffer ]];
     Bridge *bridge = _bridge;
-    __block AUValue bufferValue = NB_DEFAULT_MARGIN_INDEX;
     self.parameterTree.implementorValueObserver = ^(AUParameter *param, AUValue value) {
         (void)param;
-        bufferValue = value;
         bridge->setMarginIndex((int)lrintf(value));
     };
     self.parameterTree.implementorValueProvider = ^AUValue(AUParameter *param) {
         (void)param;
-        return bufferValue;
+        return bridge->marginIndex();
     };
 
     __weak NornsAudioUnit *weakSelf = self;
@@ -609,11 +623,7 @@ struct HostBlocks {
         if (inputBuffer == nil) {
             inputBuffer = weakSelf->_inputBuffer;
         }
-        for (const AURenderEvent *ev = events; ev != NULL; ev = ev->head.next) {
-            if (ev->head.eventType == AURenderEventMIDI) {
-                bridge->midi(ev->MIDI.data, ev->MIDI.length);
-            }
-        }
+        bridge->handleEvents(events);
 
         // the host's tempo and beat at this call's first frame
         uint32_t flags = 0;
