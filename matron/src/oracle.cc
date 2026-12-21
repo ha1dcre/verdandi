@@ -895,7 +895,7 @@ int handle_poll_data(const char *path, const char *types, lo_arg **argv,
 }
 
 void lo_error_handler(int num, const char *m, const char *path) {
-    fprintf(stderr, "liblo error %d in path %s: %s\n", num, path, m);
+    fprintf(stderr, "liblo error %d in path %s: %s\n", num, path ? path : "(null)", m ? m : "(null)");
 }
 
 void test_engine_load_done() {
