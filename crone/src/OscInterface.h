@@ -7,6 +7,7 @@
 #ifndef CRONE_OSCINTERFACE_H
 #define CRONE_OSCINTERFACE_H
 
+#include <cstring>
 #include <iostream>
 #include <string>
 #include <vector>
@@ -55,6 +56,14 @@ class OscInterface {
         // liblo passes a null msg or path for some malformed packets
         std::cerr << "liblo error: " << num << "; " << (m ? m : "(null)") << "; "
                   << (path ? path : "(null)") << std::endl;
+    }
+
+    // only matron and sclang on this machine talk to crone. liblo binds the port on every
+    // interface, so drop whatever arrives from elsewhere (0: handled, no other method sees it)
+    static int dropRemote(const char *, const char *, lo_arg **, int, lo_message msg, void *) {
+        const char *host = lo_address_get_hostname(lo_message_get_source(msg));
+        bool local = host != nullptr && (std::strcmp(host, "127.0.0.1") == 0 || std::strcmp(host, "::1") == 0);
+        return local ? 1 : 0;
     }
 
     static void addServerMethod(const char *path, const char *format, Handler handler);

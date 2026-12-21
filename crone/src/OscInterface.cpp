@@ -39,6 +39,8 @@ void OscInterface::init(MixerClient *m, SoftcutClient *sc) {
     port = "9999";
 
     st = lo_server_thread_new(port.c_str(), handleLoError);
+    // registered first, so it sees every message before crone's own methods
+    lo_server_thread_add_method(st, nullptr, nullptr, dropRemote, nullptr);
     addServerMethods();
 
     mixerClient = m;
