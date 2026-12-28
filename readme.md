@@ -20,6 +20,12 @@ is damaged, run `xattr -dr com.apple.quarantine /Applications/Verdandi.app` in T
 
 needs a Mac with Apple silicon and macOS 15 (Sequoia) or newer.
 
+## Ableton Live
+
+The optional [Max for Live devices](macos/docs/max-for-live.md) by **@infelizmentesim** let you map
+script parameters, keys and encoders in Live. Download `Verdandi-Max-for-Live.zip` from the
+[0.1.14 release](https://github.com/ha1dcre/verdandi/releases/tag/v0.1.14). The ZIP includes the parambridge mod and setup instructions.
+
 ## what it does
 
 - the norns device in a window: click the keys, drag or scroll the knobs, or use the keyboard
