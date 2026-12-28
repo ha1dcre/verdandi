@@ -12,6 +12,17 @@ _json = {encode = function() return '{}' end}
 _norns = {
   sound_file_inspect = function(path) seen.inspect = path; return 2, 48000, path end,
   system_cmd = function(cmd, cb) seen.cmd = cmd; cb(real .. '/dust/code/demo/x.lua\n') end,
+  system_glob = function(pattern)
+    seen.glob = pattern
+    if pattern == real .. '/dust/code/*/lib/mod.lua' then
+      return {
+        real .. '/dust/code/demo/lib/mod.lua',
+        real .. '/dust/code/mod copy/lib/mod.lua',
+        real .. '/dust/code/mod-2/lib/mod.lua',
+      }
+    end
+    return nil, -3
+  end,
   screen_text = function(s) seen.text = s end,
 }
 local screen_text = _norns.screen_text
@@ -70,6 +81,29 @@ _norns.system_cmd('ls /home/we/dust', function(out) captured = out end)
 check('system_cmd command real', seen.cmd, 'ls ' .. real .. '/dust')
 check('system_cmd callback virtual', captured, '/home/we/dust/code/demo/x.lua\n')
 check('screen_text not wrapped', _norns.screen_text, screen_text)
+
+-- Mods.scan strips the virtual root and passes the relative module name to require.
+package.path = 'lua/?.lua;lua/lib/?.lua;/home/we/dust/code/?.lua;' .. package.path
+norns = {system_glob = _norns.system_glob}
+paths = {code = '/home/we/dust/code/'}
+local mods = require 'core/mods'
+local found = mods.scan() or {}
+check('glob uses real root', seen.glob, real .. '/dust/code/*/lib/mod.lua')
+check('unsupported folder skipped', found['mod copy'], nil)
+check('mod import name', found.demo and found.demo[1], 'demo/lib/mod')
+check('second mod path', found['mod-2'] and found['mod-2'][2], paths.code .. 'mod-2/lib/mod.lua')
+if found.demo then
+  local mod = assert(io.open(found.demo[2], 'w'))
+  mod:write('return true'); mod:close()
+  mods.set_enabled('demo', true)
+  mods.load(found, true)
+  check('enabled mod loads', mods.is_loaded('demo'), true)
+  check('disabled mod skipped', mods.is_loaded('mod-2'), false)
+end
+local matches, err = norns.system_glob('/home/weird/*')
+check('glob unrelated path', seen.glob, '/home/weird/*')
+check('glob no match', matches, nil)
+check('glob error preserved', err, -3)
 
 -- C events with paths, handlers defined after the module loaded
 local got_file

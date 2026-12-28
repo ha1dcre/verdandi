@@ -22,7 +22,7 @@ local real_pattern = real:gsub('[%^%$%(%)%%%.%[%]%*%+%-%?]', '%%%0')
 
 -- '/home/we' as a whole path component, anywhere in s (paths are often inside shell
 -- commands or engine arguments)
-local function to_real(s)
+local function to_real(s, root)
   if type(s) ~= 'string' or not s:find(VIRTUAL, 1, true) then
     return s
   end
@@ -32,7 +32,7 @@ local function to_real(s)
     if before:match('[%w_%.%-]') or after:match('[%w_%.%-]') then
       return nil -- part of a longer name, leave it
     end
-    return real
+    return root or real
   end))
 end
 
@@ -140,6 +140,19 @@ for _, name in ipairs(PATH_FUNCTIONS) do
   local f = _norns[name]
   if type(f) == 'function' then
     _norns[name] = function(...) return map(to_virtual, f(map(wrap_arg, ...))) end
+  end
+end
+
+-- glob takes a pattern and returns a list, unlike the scalar path functions above.
+-- Only the caller's pattern may contain wildcards. The home directory is literal.
+local glob = _norns.system_glob
+if glob then
+  local glob_root = real:gsub('([\\%*%?%[%]%{%}])', '\\%1')
+  _norns.system_glob = function(pattern)
+    local matches, err = glob(to_real(pattern, glob_root))
+    if not matches then return nil, err end
+    for i, path in ipairs(matches) do matches[i] = to_virtual(path) end
+    return matches
   end
 end
 

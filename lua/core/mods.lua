@@ -16,16 +16,16 @@ function Mods.scan(root, pattern)
   local r = root or paths.code
   local p = pattern or Mods.search_pattern
 
-  local matches, error = norns.system_glob(r .. p)
+  local matches = norns.system_glob(r .. p)
   if not matches then return nil end
 
   local mods = {}
-  local name_pattern = "^" .. r .. "([%w_-]+)/"
-  for i, path in ipairs(matches) do
-    -- strip off path root and trailing .lua
-    local relative = string.gsub(string.gsub(path, r, ""), ".lua", "")
-    local _, _, mod_name = string.find(relative, "^([%w_-]+)/")
-    mods[mod_name] = {relative, path}
+  for _, path in ipairs(matches) do
+    -- Strip the literal root and only the trailing .lua extension.
+    local relative = path:sub(#r + 1):gsub("%.lua$", "")
+    local mod_name = relative:match("^([%w_-]+)/")
+    -- An unsupported folder name must not prevent other mods from loading.
+    if mod_name then mods[mod_name] = {relative, path} end
   end
 
   return mods
