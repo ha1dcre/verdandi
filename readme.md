@@ -22,9 +22,18 @@ needs a Mac with Apple silicon and macOS 15 (Sequoia) or newer.
 
 ## Ableton Live
 
+In **SYSTEM → AUDIO**, **auto** uses the output’s sample rate and checks Live’s local log
+for the last matching buffer size. If you already saved manual settings, choose **auto**
+and press **K3** on **APPLY** before recording. [Audio settings and recovery](readme-macos.md#audio-settings)
+
+To record MIDI from a script, enable **Track** for the **Verdandi** input in Live’s MIDI
+settings. Choose **Verdandi** under **MIDI From** on a MIDI track and arm it. For the other
+direction, enable **Track** for the **Verdandi** output. **Verdandi AUv3** carries MIDI
+from the plug-in into the app.
+
 The optional [Max for Live devices](macos/docs/max-for-live.md) by **@infelizmentesim** let you map
 script parameters, keys and encoders in Live. Download `Verdandi-Max-for-Live.zip` from the
-[0.1.14 release](https://github.com/ha1dcre/verdandi/releases/tag/v0.1.14). The ZIP includes the parambridge mod and setup instructions.
+[0.1.15 release](https://github.com/ha1dcre/verdandi/releases/tag/v0.1.15). The ZIP includes the parambridge mod and setup instructions.
 
 ## what it does
 

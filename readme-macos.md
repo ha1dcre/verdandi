@@ -49,7 +49,7 @@ launcher (`macos/app-launcher.sh`) uses `~/norns` as the norns home.
 the version is `CFBundleShortVersionString` in `macos/make-app.sh` (and `macos/auv3/build-appex.sh`).
 the app compares it with the latest GitHub release (`matron/src/platform/macos/mac_update.m`, at
 start and once a day; the launcher passes the app's path as `VERDANDI_APP`), so a release's tag
-must be that version (`v0.1.14`) and must not be a pre-release: `/releases/latest` skips those.
+must be that version (`v0.1.15`) and must not be a pre-release: `/releases/latest` skips those.
 
 the AUv3 (`macos/auv3/`, "Verdandi", type `aumf`, subtype `vrdn`, manufacturer `Vrdn`) is a sandboxed
 extension inside the app. it sends the DAW's audio and MIDI over UDP on 127.0.0.1 to
@@ -199,6 +199,8 @@ OUT fader and MUTE (right of E3, `device_skin.c`): `_norns.output_fader` / `outp
 a script's file: lua's fileselect also opens the Finder's open panel (`_norns.choose_file`,
 `mac_menu.m`); the choice, or a sample dropped on the window while the browser is up, comes
 back as `_norns.file_chosen` / `file_dropped` (audio from outside dust linked in first).
+
+### Audio settings
 
 **SYSTEM > AUDIO** defaults to **auto**. At startup and on **APPLY** (K3), Verdandi
 uses the current CoreAudio format of the selected output. For a matching output name

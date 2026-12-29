@@ -2,7 +2,7 @@
 
 Both devices and the parambridge mod were created by **@infelizmentesim**. Thanks for sharing them and for tracking down the mod discovery problem on macOS.
 
-Download **Verdandi-Max-for-Live.zip** from the [Verdandi 0.1.14 release](https://github.com/ha1dcre/verdandi/releases/tag/v0.1.14) and unzip it. Use Verdandi 0.1.14 or newer and Ableton Live 12 with Max for Live on the same Mac. The devices send controls over OSC. You can use them with standalone Verdandi or alongside the AUv3.
+Download **Verdandi-Max-for-Live.zip** from the [Verdandi 0.1.15 release](https://github.com/ha1dcre/verdandi/releases/tag/v0.1.15) and unzip it. Use Verdandi 0.1.14 or newer and Ableton Live 12 with Max for Live on the same Mac. The devices send controls over OSC. You can use them with standalone Verdandi or alongside the AUv3.
 
 Copy the **Live Devices** folder into your Ableton User Library. From Live’s browser, drag the device you want onto a MIDI track. You can use either one independently or both together.
 
