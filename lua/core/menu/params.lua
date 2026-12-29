@@ -590,8 +590,14 @@ m.redraw = function()
     hl(5)
 
     local short_name = midi.display_name(midi.vports[m.dev].name, 6)
-
-    screen.text_right(tostring(m.dev)..": "..short_name)
+    local label = m.dev..": "..short_name
+    if screen.text_extents(label) + screen.text_extents("dev ") > 55 then
+      screen.text_right(tostring(m.dev))
+      screen.move(55,62)
+      screen.text_right(short_name)
+    else
+      screen.text_right(label)
+    end
 
     screen.level(4)
     screen.move(63,32)
