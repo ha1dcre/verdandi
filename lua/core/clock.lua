@@ -270,7 +270,7 @@ function clock.add_params()
   params:set_save("link_start_stop_sync", false)
   params:add_separator("midi_clock_out_separator", "midi clock out")
   for i = 1,16 do
-    local short_name = string.len(midi.vports[i].name) <= 20 and midi.vports[i].name or util.acronym(midi.vports[i].name)
+    local short_name = midi.display_name(midi.vports[i].name, 20)
     params:add_binary("clock_midi_out_"..i, i..". "..short_name, "toggle", norns.state.clock.midi_out[i])
     params:set_action("clock_midi_out_"..i,
       function(x)

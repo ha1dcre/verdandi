@@ -1,5 +1,7 @@
 #ifndef __APPLE__
 #include <alsa/asoundlib.h>
+#else
+#include "platform/macos/product.h"
 #endif
 #include <pthread.h>
 #include <stdio.h>

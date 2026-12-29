@@ -20,10 +20,6 @@
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wdeprecated-declarations"
 
-// stable ids so other apps remember the norns virtual port across launches
-#define NORNS_VIRTUAL_SRC_UID 0x6e726e73 // 'nrns'
-#define NORNS_VIRTUAL_DST_UID 0x6e726e64 // 'nrnd'
-
 static MIDIPortRef midi_out_port = 0;
 static pthread_mutex_t midi_out_port_lock = PTHREAD_MUTEX_INITIALIZER;
 
@@ -122,7 +118,7 @@ int dev_midi_init(void *self, unsigned int port_index, bool multiport_device) {
         }
         MIDIPortRef port;
         int fd = midi->pipe_wr;
-        OSStatus err = MIDIInputPortCreateWithBlock(client, CFSTR("norns in"), &port,
+        OSStatus err = MIDIInputPortCreateWithBlock(client, CFSTR(MACOS_PRODUCT " in"), &port,
                                                     ^(const MIDIPacketList *pl, void *refcon) {
                                                       (void)refcon;
                                                       midi_pipe_write(fd, pl);
@@ -140,7 +136,7 @@ int dev_midi_init(void *self, unsigned int port_index, bool multiport_device) {
 
     if (midi->dst != 0) {
         pthread_mutex_lock(&midi_out_port_lock);
-        if (midi_out_port == 0 && MIDIOutputPortCreate(client, CFSTR("norns out"), &midi_out_port) != noErr) {
+        if (midi_out_port == 0 && MIDIOutputPortCreate(client, CFSTR(MACOS_PRODUCT " out"), &midi_out_port) != noErr) {
             midi_out_port = 0;
         }
         pthread_mutex_unlock(&midi_out_port_lock);
@@ -187,8 +183,8 @@ int dev_midi_virtual_init(void *self) {
         return -1;
     }
     int fd = midi->pipe_wr;
-    if (MIDISourceCreate(client, CFSTR("norns"), &midi->vsrc) != noErr ||
-        MIDIDestinationCreateWithBlock(client, CFSTR("norns"), &midi->vdst, ^(const MIDIPacketList *pl, void *refcon) {
+    if (MIDISourceCreate(client, CFSTR(MACOS_PRODUCT), &midi->vsrc) != noErr ||
+        MIDIDestinationCreateWithBlock(client, CFSTR(MACOS_PRODUCT), &midi->vdst, ^(const MIDIPacketList *pl, void *refcon) {
           (void)refcon;
           midi_pipe_write(fd, pl);
         }) != noErr) {

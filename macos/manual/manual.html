@@ -466,8 +466,12 @@ restart norns (or use SYSTEM &rarr; RESTART in the menu).</p>
 <h2 id="devices">10. MIDI, grid, arc, crow, gamepads</h2>
 <ul>
   <li><b>MIDI</b>: class-compliant USB MIDI devices and network/IAC ports appear in
-      SYSTEM &rarr; DEVICES &rarr; MIDI. norns also creates a virtual port <b>norns</b> that other
-      apps (a DAW) can send to and receive from.</li>
+      SYSTEM &rarr; DEVICES &rarr; MIDI. For two-way MIDI with a DAW, assign <b>Verdandi</b>
+      to the slot your script uses. In Ableton Live, enable <b>Track</b> for the Verdandi
+      input, select <b>Verdandi</b> under MIDI From and arm the MIDI track. To send notes
+      back, enable Track for the Verdandi output and select it under MIDI To on a separate track.
+      Older Sets may need you to reselect the port previously called <b>norns</b>.
+      Scripts and saved slots still use the name <code>virtual</code>.</li>
   <li><b>grid and arc</b>: plug them in; no serialosc needed. when serialosc runs (it comes
       with Max and with monome's installer), Verdandi reaches the grid or arc through it, so
       Max for Live devices and Verdandi can share it: the app that last claimed it gets its

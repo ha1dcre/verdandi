@@ -7,6 +7,7 @@
 #include <stdio.h>
 
 #include "device_runloop.h"
+#include "product.h"
 
 static pthread_once_t once = PTHREAD_ONCE_INIT;
 static pthread_t rl_thread;
@@ -66,7 +67,7 @@ MIDIClientRef coremidi_client(void) {
       if (client != 0) {
           return;
       }
-      OSStatus err = MIDIClientCreateWithBlock(CFSTR("norns"), &client, ^(const MIDINotification *n) {
+      OSStatus err = MIDIClientCreateWithBlock(CFSTR(MACOS_PRODUCT), &client, ^(const MIDINotification *n) {
         if (n->messageID == kMIDIMsgSetupChanged && setup_changed != NULL) {
             setup_changed();
         }

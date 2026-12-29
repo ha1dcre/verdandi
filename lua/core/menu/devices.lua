@@ -145,6 +145,12 @@ m.enc = function(n,delta)
   end
 end
 
+local function option_label(i)
+  local name = m.options[m.section][i]
+  if m.section == "midi" then return midi.display_name(name) end
+  return name
+end
+
 local function redraw_select(do_show_all_if_fit, do_uppercase)
   screen.clear()
 
@@ -154,7 +160,7 @@ local function redraw_select(do_show_all_if_fit, do_uppercase)
 
   if do_show_all_if_fit and len <= 6 then --  -> no scroll
     for i=1,len do
-      local line = m.options[m.section][i]
+      local line = option_label(i)
       if do_uppercase then line = string.upper(line) end
       screen.level(i==m.pos and 15 or 4)
       screen.move(20,10*i)
@@ -163,7 +169,7 @@ local function redraw_select(do_show_all_if_fit, do_uppercase)
   else --  -> scroll & selected item is always at pos 3
     for i=1,6 do
       if (i > 2 - m.pos + 1) and (i < m.len - m.pos + 3 + 1) then
-        local line = m.options[m.section][i+m.pos-2 - 1]
+        local line = option_label(i+m.pos-3)
         if do_uppercase then line = string.upper(line) end
         screen.level(i==3 and 15 or 4)
         screen.move(20,10*i)
@@ -215,7 +221,8 @@ m.redraw = function()
         for j = 1,4 do
           screen.move(0,10*j+20)
           if m.pos+(j-1) <= m.len then
-            local line = m.pos+(j-1)..". "..midi.vports[m.pos+(j-1)].name
+            local slot = m.pos + j - 1
+            local line = slot..". "..midi.display_name(midi.vports[slot].name)
             if j == 1 then
               screen.level(15)
             else

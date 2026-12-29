@@ -30,13 +30,10 @@
 
 #include "platform/macos/device_monitor_macos.h"
 #include "platform/macos/device_runloop.h"
+#include "platform/macos/product.h"
 #include "platform/macos/serialosc_bridge.h"
 
 namespace {
-
-// matches device_midi_coremidi.inc
-const MIDIUniqueID NORNS_VIRTUAL_SRC_UID = 0x6e726e73;
-const MIDIUniqueID NORNS_VIRTUAL_DST_UID = 0x6e726e64;
 
 struct serial_dev {
     std::string path;
@@ -308,7 +305,7 @@ std::string midi_path(MIDIObjectRef obj) {
     return buf;
 }
 
-// a lone endpoint (no entity: another app's virtual port), not our own "norns" port
+// a lone endpoint (no entity: another app's virtual port), skip our own port even before its stable ID is set
 void midi_scan_endpoint(MIDIEndpointRef ep, std::map<std::string, std::string> &now) {
     MIDIEntityRef entity = 0;
     MIDIEndpointGetEntity(ep, &entity);
@@ -318,7 +315,7 @@ void midi_scan_endpoint(MIDIEndpointRef ep, std::map<std::string, std::string> &
     MIDIUniqueID uid = 0;
     MIDIObjectGetIntegerProperty(ep, kMIDIPropertyUniqueID, &uid);
     std::string name = midi_name(ep, kMIDIPropertyDisplayName);
-    if (uid == NORNS_VIRTUAL_SRC_UID || uid == NORNS_VIRTUAL_DST_UID || name == "norns") {
+    if (uid == NORNS_VIRTUAL_SRC_UID || uid == NORNS_VIRTUAL_DST_UID || name == MACOS_PRODUCT) {
         return;
     }
     now[midi_path(ep)] = name.empty() ? "midi" : name;

@@ -160,8 +160,13 @@ wheel) for -5..+10 V, double-click for 0 V, right-click holds 5 V; outputs glow 
 every column has a 2 s scope. one crow at a time, as on norns: the last one plugged in is
 `norns.crow.dev`.
 
+The bidirectional MIDI port appears as **Verdandi** in CoreMIDI and the device menus.
+The endpoint IDs are unchanged. Lua scripts and saved state still use `virtual` for the
+device name. Use `midi.display_name(port.name)` for the label in a script UI.
+**Verdandi AUv3** carries MIDI from the plugin track into Verdandi.
+
 virtual keyboard: KEYS or F7. `vkeys_skin.c` (layout, hit test, computer keys by HID usage)
-and a CoreMIDI source "norns keys" made in `sdl_bridge.cc`; the device monitor picks it up
+and a CoreMIDI source "Verdandi keys" made in `sdl_bridge.cc`; the device monitor picks it up
 like any app's port.
 
 menu bar (`mac_menu.m`): import (open panel), show dust / tape folder, screenshot (png, 4x)
@@ -272,7 +277,7 @@ from source).
 
 see `matron/src/platform/macos/` and `macos/`:
 
-- devices: CoreMIDI (midi, plus a virtual "norns" port), IOKit (grid, arc, crow, serial),
+- devices: CoreMIDI (midi, plus a virtual "Verdandi" port), IOKit (grid, arc, crow, serial),
   IOHIDManager (gamepads, joysticks), the window keyboard as hid keyboard; all translated
   to the linux device model and evdev codes the lua libraries expect
 - grids and arcs with serialosc running (Max, Ableton): serialosc reads every monome port

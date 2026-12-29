@@ -11,6 +11,10 @@
 #include <CoreFoundation/CoreFoundation.h>
 #include <CoreMIDI/CoreMIDI.h>
 
+// Keep the original virtual endpoint IDs so saved CoreMIDI connections survive renaming.
+static const MIDIUniqueID NORNS_VIRTUAL_SRC_UID = 0x6e726e73; // 'nrns'
+static const MIDIUniqueID NORNS_VIRTUAL_DST_UID = 0x6e726e64; // 'nrnd'
+
 #ifdef __cplusplus
 extern "C" {
 #endif

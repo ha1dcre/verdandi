@@ -14,6 +14,15 @@ Midi.__index = Midi
 Midi.devices = {}
 Midi.vports = {}
 
+-- Keep "virtual" as the script and system.state identifier. On macOS, show
+-- the CoreMIDI endpoint name in menus so it matches the DAW's port list.
+local macos = os.getenv("NORNS_PLATFORM") == "macos"
+function Midi.display_name(name, limit)
+  if macos and name == "virtual" then return "Verdandi" end
+  if limit and #name > limit then return util.acronym(name) end
+  return name
+end
+
 for i=1,16 do
   Midi.vports[i] = {
     name = "none",
@@ -400,7 +409,7 @@ function Midi.update_connected_state()
       Midi.vports[i].connected = false 
     end
     if params.lookup["clock_midi_out_"..i] ~= nil then
-      local short_name = string.len(midi.vports[i].name) <= 20 and midi.vports[i].name or util.acronym(midi.vports[i].name)
+      local short_name = midi.display_name(midi.vports[i].name, 20)
       params:lookup_param("clock_midi_out_"..i).name = i..". "..short_name
       if short_name ~= "none" and midi.vports[i].connected then
         params:show("clock_midi_out_"..i)
