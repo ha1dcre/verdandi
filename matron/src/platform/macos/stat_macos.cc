@@ -8,7 +8,9 @@
  *  - temp: 0, macOS has no public temperature API
  */
 
+#include <errno.h>
 #include <mach/mach.h>
+#include <signal.h>
 #include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -53,8 +55,17 @@ void *stat_check(void *x) {
     uint64_t prev_total[NUM_CORES + 1] = {0};
     const char *home = getenv("HOME");
     mach_port_t host = mach_host_self();
+    // Only the launcher that owns JACK may recover it. Use the existing stats
+    // tick and normal quit path so Lua can save state before the relaunch.
+    const char *pid = getenv("NORNS_AUTO_JACK_PID");
+    pid_t jack_pid = pid ? atoi(pid) : 0;
 
     while (1) {
+        if (jack_pid > 1 && kill(jack_pid, 0) < 0 && errno == ESRCH) {
+            fprintf(stderr, "audio server exited, requesting restart\n");
+            event_post(event_data_new(EVENT_QUIT));
+            break;
+        }
         number++;
         if (number == 5) {
             number = 0;

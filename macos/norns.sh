@@ -32,6 +32,7 @@ fi
 if [ "$(uname -m)" = arm64 ]; then BREW_DEFAULT=/opt/homebrew; else BREW_DEFAULT=/usr/local; fi
 BREW="${HOMEBREW_PREFIX:-$BREW_DEFAULT}"
 
+LIVE_PREFS="$HOME/Library/Preferences/Ableton"
 export HOME="$NORNS_HOME"
 SC_BIN="$DEPS/SuperCollider/SuperCollider.app/Contents/MacOS"
 # build/macos: jack_connect / jack_disconnect / jack_lsp (Crone.sc and scripts call them).
@@ -139,29 +140,20 @@ cleanup() {
 trap cleanup EXIT INT TERM
 
 # audio device, rate and buffer: SYSTEM > AUDIO (lua/core/menu/audio.lua) writes
-# audio.conf (input= output= rate= period=, empty device = the macOS default) and restarts
+# audio.conf (input= output= auto= rate= period=, empty device = the macOS default) and restarts
 # through AUDIO_MARK. NORNS_JACK_RATE / NORNS_JACK_PERIOD in the environment win.
 AUDIO_CONF="$NORNS_HOME/audio.conf"
 AUDIO_TOOL="$REPO/build/macos/audio_devices"
 export NORNS_AUDIO_TOOL="$AUDIO_TOOL"
-read_audio_conf() {
-    JACK_IN=""
-    JACK_OUT=""
-    JACK_RATE=48000
-    JACK_PERIOD=256
-    if [ -f "$AUDIO_CONF" ]; then
-        local k v
-        while IFS='=' read -r k v; do
-            case "$k" in
-            input) JACK_IN="$v" ;;
-            output) JACK_OUT="$v" ;;
-            rate) case "$v" in 44100 | 48000 | 88200 | 96000) JACK_RATE="$v" ;; esac ;;
-            period) case "$v" in 64 | 128 | 256 | 512 | 1024) JACK_PERIOD="$v" ;; esac ;;
-            esac
-        done < "$AUDIO_CONF"
-    fi
-    JACK_RATE="${NORNS_JACK_RATE:-$JACK_RATE}"
-    JACK_PERIOD="${NORNS_JACK_PERIOD:-$JACK_PERIOD}"
+. "$REPO/macos/audio_settings.sh"
+unset NORNS_AUTO_JACK_PID NORNS_AUDIO_RATE NORNS_AUDIO_PERIOD
+export NORNS_AUDIO_SOURCE=external
+
+# Retired children must not be signalled later if their pids are reused.
+forget_pid() {
+    local p keep=""
+    for p in $PIDS; do [ "$p" = "$1" ] || keep="$keep $p"; done
+    PIDS="$keep"
 }
 
 JACK_WAIT="$REPO/build/macos/jack_wait"
@@ -189,26 +181,47 @@ run_jackd() {
     # build of an ad-hoc signed app is asked again). at most 5 minutes
     local n=0
     while [ $n -lt 150 ]; do
-        "$JACK_WAIT" 2 2>/dev/null && return 0
+        if "$JACK_WAIT" 2 2>/dev/null && kill -0 "$JACK_PID" 2>/dev/null; then
+            export NORNS_AUDIO_RATE="$JACK_RATE" NORNS_AUDIO_PERIOD="$JACK_PERIOD" NORNS_AUDIO_SOURCE="$AUDIO_SOURCE"
+            unset NORNS_AUTO_JACK_PID
+            if [ "$AUDIO_AUTO" = 1 ]; then export NORNS_AUTO_JACK_PID="$JACK_PID"; fi
+            return 0
+        fi
         kill -0 "$JACK_PID" 2>/dev/null || return 1
         n=$((n + 1))
     done
     return 1
 }
+stop_jackd() {
+    if kill -0 "$JACK_PID" 2>/dev/null; then kill_tree "$JACK_PID"; fi
+    forget_pid "$JACK_PID"
+    JACK_PID=""
+}
+
 start_jackd() {
     read_audio_conf
+    echo "norns.sh: audio settings from $AUDIO_SOURCE"
     run_jackd && return 0
-    # the chosen setting does not start (device gone, rate not supported): macOS defaults,
-    # and audio.conf.failed tells SYSTEM > AUDIO
-    if [ -f "$AUDIO_CONF" ]; then
+    stop_jackd
+    # The input or aggregate may not support the output's format. Keep the
+    # selected devices and try the stored values before changing devices.
+    AUDIO_SOURCE=fallback
+    local rate="${NORNS_JACK_RATE:-$SAVED_RATE}" period="${NORNS_JACK_PERIOD:-$SAVED_PERIOD}"
+    if [ "$AUDIO_AUTO" = 1 ] && [ "$JACK_RATE/$JACK_PERIOD" != "$rate/$period" ]; then
+        JACK_RATE="$rate"
+        JACK_PERIOD="$period"
+        run_jackd && return 0
+        stop_jackd
+    fi
+    if [ -f "$AUDIO_CONF" ] && { [ -n "$JACK_IN$JACK_OUT" ] || [ "$JACK_RATE/$JACK_PERIOD" != "48000/256" ]; }; then
         echo "norns.sh: audio settings did not start, using the macOS defaults"
-        kill_tree "$JACK_PID"
-        mv -f "$AUDIO_CONF" "$AUDIO_CONF.failed"
+        if [ "$AUDIO_AUTO" = 0 ]; then mv -f "$AUDIO_CONF" "$AUDIO_CONF.failed"; fi
         JACK_IN=""
         JACK_OUT=""
         JACK_RATE=48000
         JACK_PERIOD=256
         run_jackd && return 0
+        stop_jackd
     fi
     echo "norns.sh: jackd did not start, see $NORNS_HOME/jackd.log"
     return 1
@@ -253,7 +266,11 @@ start_norns() {
 
 # the new sclang must get the old one's OSC port (57120): stop the whole old tree first
 stop_sclang() {
-    [ -n "${SCLANG_PID:-}" ] && kill_tree "$SCLANG_PID"
+    if [ -n "${SCLANG_PID:-}" ]; then
+        kill_tree "$SCLANG_PID"
+        forget_pid "$SCLANG_PID"
+        SCLANG_PID=""
+    fi
 }
 
 start_norns
@@ -285,9 +302,23 @@ fi
 
 AUDIO_MARK="$NORNS_HOME/.norns-restart-audio"
 rm -f "$AUDIO_MARK"
+last_recovery=-30
 while :; do
     wait "$NORNS_PID"
-    [ -f "$RESTART_MARK" ] || break
+    forget_pid "$NORNS_PID"
+    if [ -n "${NORNS_AUTO_JACK_PID:-}" ] && ! kill -0 "$JACK_PID" 2>/dev/null; then
+        # A DAW changing the shared device can take JACK down. Never restart
+        # a healthy engine for a buffer change, and bound repeated failures.
+        if (( SECONDS - last_recovery < 30 )); then
+            echo "norns.sh: audio exited again, stopping automatic recovery"
+            break
+        fi
+        last_recovery=$SECONDS
+        echo "norns.sh: audio server exited, rechecking the device"
+        touch "$AUDIO_MARK"
+    elif [ ! -f "$RESTART_MARK" ]; then
+        break
+    fi
     rm -f "$RESTART_MARK"
     echo "norns.sh: restarting norns and sclang"
     stop_sclang
@@ -308,9 +339,18 @@ while :; do
         rm -f "$AUDIO_MARK"
         if [ -n "$JACK_PID" ]; then
             echo "norns.sh: restarting audio"
-            [ -n "$AUV3_PID" ] && kill_tree "$AUV3_PID"
-            kill_tree "$JACK_PID"
-            start_jackd || break
+            if [ -n "$AUV3_PID" ]; then
+                kill_tree "$AUV3_PID"
+                forget_pid "$AUV3_PID"
+            fi
+            stop_jackd
+            # Leave a server started by another app alone.
+            if "$JACK_WAIT" 0 2>/dev/null; then
+                unset NORNS_AUTO_JACK_PID NORNS_AUDIO_RATE NORNS_AUDIO_PERIOD
+                export NORNS_AUDIO_SOURCE=external
+            else
+                start_jackd || break
+            fi
             start_auv3
         fi
     fi

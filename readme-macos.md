@@ -200,9 +200,20 @@ a script's file: lua's fileselect also opens the Finder's open panel (`_norns.ch
 `mac_menu.m`); the choice, or a sample dropped on the window while the browser is up, comes
 back as `_norns.file_chosen` / `file_dropped` (audio from outside dust linked in first).
 
-audio: SYSTEM > AUDIO (`lua/core/menu/audio.lua`, devices from `macos/audio_devices.c`)
-writes `~/norns/audio.conf`; `macos/norns.sh` restarts jackd with it and falls back to the
-defaults (leaving `audio.conf.failed`) if it does not start.
+**SYSTEM > AUDIO** defaults to **auto**. At startup and on **APPLY** (K3), Verdandi
+uses the current CoreAudio format of the selected output. For a matching output name
+and rate, it prefers the last supported buffer size reported by Ableton Live, even
+when Live is closed. It reads the last MiB of the most recently modified local
+`~/Library/Preferences/Ableton/Live */Log.txt` and sends no data anywhere.
+If the format is unavailable or unsupported, saved values or 48 kHz / 256 frames
+provide a fallback. The AUv3 safety buffer is separate.
+
+Existing `~/norns/audio.conf` files stay manual. Choose **MODE > auto** and apply to
+opt in, keeping your manual rate and buffer. **MODE > manual** skips Live detection.
+To pick up new Live settings while audio is running, save your work and use **APPLY**.
+If a device change stops Verdandi's own JACK server in auto mode, the launcher attempts
+a restart, limited to once in 30 seconds. Audio stops and unsaved loops can be lost.
+Verdandi leaves external JACK servers alone.
 
 To turn off the startup sound, open **SYSTEM > SETTINGS > STARTUP SOUND** and press K3
 or turn E3. The setting is saved immediately and takes effect on the next launch.

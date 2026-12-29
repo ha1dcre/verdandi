@@ -244,19 +244,20 @@ messages (imports, screenshots) appear in the window title. the same item, or th
 brings the whole device back.</p>
 
 <h2 id="audio">6. audio</h2>
-<p>norns starts with the Mac's <b>default input and output</b> (<i>System Settings &rarr;
-Sound</i>) at 48&nbsp;kHz with a 256-frame buffer (about 5&nbsp;ms). to use an audio interface,
-another sample rate or a smaller buffer, go to <b>SYSTEM &rarr; AUDIO</b>:</p>
+<p>Verdandi starts with the Mac’s default input and output. in <b>SYSTEM &rarr; AUDIO</b>,
+use E2 to pick a line and E3 to change it.</p>
 <ul>
-  <li><b>E2</b> picks a line, <b>E3</b> changes it: INPUT, OUTPUT (an interface or
-      <i>default</i>), RATE (44.1 to 96&nbsp;kHz), BUFFER (64 to 1024 frames, with the
-      latency next to it).</li>
-  <li>go to APPLY and press <b>K3</b>: norns restarts its audio with the new setting, which is
-      kept for the next start.</li>
-  <li>if the setting does not work (say the interface cannot do that rate), norns goes back to
-      the defaults and the AUDIO page says so. an interface that is unplugged is replaced by the
-      Mac's default device.</li>
+  <li><b>auto</b> reads the selected output’s sample rate and buffer at startup. if Ableton
+      Live last used the same output name and rate, Verdandi takes its buffer size from
+      Live’s local log. this also works when Live is closed. nothing is sent to Live.</li>
+  <li><b>manual</b> lets you set RATE (44.1 to 96&nbsp;kHz) and BUFFER (64 to 1024 frames).
+      saved settings from older versions stay manual until you switch MODE to auto.</li>
+  <li>press <b>K3</b> on <b>APPLY</b> to save and restart. use APPLY to check again after a
+      change in Live. if auto cannot start, Verdandi tries the saved values, then the
+      Mac’s default devices.</li>
 </ul>
+<p>save your loops first. if a change stops Verdandi’s audio server in auto mode, Verdandi
+tries to restart. audio is interrupted and unsaved recordings can be lost.</p>
 <p>a mono microphone (like the built-in one) feeds both norns inputs. levels, monitoring,
 reverb and compressor are in the norns MIX menu, as on the device.</p>
 <h3 id="appinput">other apps as input</h3>
@@ -559,12 +560,12 @@ back into the track.</p>
 <p>the plugin window shows the delay through Verdandi in samples and milliseconds. the
 plugin reports this delay to the DAW for playback compensation. when monitoring a live
 instrument, allow extra time for the audio interface, the DAW and other effects in the signal path.</p>
-<p><b>starting settings for Ableton Live</b></p>
+<p><b>Ableton Live</b> &mdash; start with MODE set to auto. for the lower latency measured
+below, try these manual settings before playing live.</p>
 <ol>
   <li>in Live, open <b>Settings &rarr; Audio</b> and set <b>Buffer Size</b> to 128 samples.</li>
-  <li>in Verdandi, open <b>SYSTEM &rarr; AUDIO</b> and set <b>BUFFER</b> to 64 frames.
-      select <b>APPLY</b> and press <b>K3</b>. this restarts the audio engine, so do it
-      before recording or playing live.</li>
+  <li>in Verdandi, open <b>SYSTEM &rarr; AUDIO</b> and set <b>MODE</b> to manual and <b>BUFFER</b> to 64 frames.
+      match RATE to Live, select <b>APPLY</b> and press <b>K3</b>.</li>
   <li>in the Verdandi plugin window, set <b>safety buffer</b> to 128 samples. save the
       Live Set to keep this choice. a new instance starts at 256 samples.</li>
 </ol>

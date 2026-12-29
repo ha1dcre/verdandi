@@ -46,7 +46,7 @@ mkdir -p "$APP/Contents/MacOS" "$R/norns/build/norns" "$R/norns/build/ws-wrapper
 for f in lua sc resources doc matronrc.lua LICENSE.txt readme-macos.md; do
     cp -R "$REPO/$f" "$R/norns/"
 done
-cp "$REPO/macos/norns.sh" "$REPO/macos/norns-icon.png" "$R/norns/macos/"
+cp "$REPO/macos/norns.sh" "$REPO/macos/audio_settings.sh" "$REPO/macos/norns-icon.png" "$R/norns/macos/"
 # the norns release (scripts check it; norns.sh puts it in the norns home)
 mkdir -p "$R/norns/update"
 cp "$REPO/update/version.txt" "$R/norns/update/"

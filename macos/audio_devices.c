@@ -7,6 +7,8 @@
  * uid is what jackd takes as -C / -P; rates are those of 44100 48000 88200 96000 the
  * device supports, comma separated. tabs and newlines in names become spaces.
  *
+ * audio_devices --format [output UID]: tab-separated nominal rate, buffer frames and name of that
+ * output (the default if omitted), without opening a stream or changing the device.
  * audio_devices --default-input / --default-output: only the uid of the macOS default.
  */
 
@@ -81,12 +83,51 @@ static void print_rates(AudioObjectID dev) {
     free(r);
 }
 
-static int print_default(AudioObjectPropertySelector sel) {
+static AudioObjectID default_device(AudioObjectPropertySelector sel) {
     AudioObjectPropertyAddress a = {sel, kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMain};
     AudioObjectID dev = kAudioObjectUnknown;
     UInt32 size = sizeof dev;
-    if (AudioObjectGetPropertyData(kAudioObjectSystemObject, &a, 0, NULL, &size, &dev) != noErr ||
-        dev == kAudioObjectUnknown) {
+    if (AudioObjectGetPropertyData(kAudioObjectSystemObject, &a, 0, NULL, &size, &dev) != noErr) {
+        return kAudioObjectUnknown;
+    }
+    return dev;
+}
+
+static int print_format(const char *uid) {
+    AudioObjectID dev = kAudioObjectUnknown;
+    AudioObjectPropertyAddress a = {kAudioHardwarePropertyTranslateUIDToDevice, kAudioObjectPropertyScopeGlobal,
+                                    kAudioObjectPropertyElementMain};
+    UInt32 size = sizeof dev;
+    if (uid && *uid) {
+        CFStringRef key = CFStringCreateWithCString(NULL, uid, kCFStringEncodingUTF8);
+        if (!key) return 1;
+        OSStatus err = AudioObjectGetPropertyData(kAudioObjectSystemObject, &a, sizeof key, &key, &size, &dev);
+        CFRelease(key);
+        if (err != noErr) return 1;
+    } else {
+        dev = default_device(kAudioHardwarePropertyDefaultOutputDevice);
+    }
+    if (dev == kAudioObjectUnknown || !channels(dev, kAudioObjectPropertyScopeOutput)) return 1;
+
+    Float64 rate = 0;
+    UInt32 frames = 0;
+    a.mSelector = kAudioDevicePropertyNominalSampleRate;
+    size = sizeof rate;
+    if (AudioObjectGetPropertyData(dev, &a, 0, NULL, &size, &rate) != noErr || !(rate > 0)) return 1;
+    a.mSelector = kAudioDevicePropertyBufferFrameSize;
+    size = sizeof frames;
+    if (AudioObjectGetPropertyData(dev, &a, 0, NULL, &size, &frames) != noErr) frames = 0;
+    CFStringRef name = string_property(dev, kAudioObjectPropertyName);
+    printf("%.0f\t%u\t", rate, (unsigned)frames);
+    print_cfstring(name);
+    putchar('\n');
+    if (name) CFRelease(name);
+    return 0;
+}
+
+static int print_default(AudioObjectPropertySelector sel) {
+    AudioObjectID dev = default_device(sel);
+    if (dev == kAudioObjectUnknown) {
         return 1;
     }
     CFStringRef uid = string_property(dev, kAudioDevicePropertyDeviceUID);
@@ -100,6 +141,9 @@ static int print_default(AudioObjectPropertySelector sel) {
 }
 
 int main(int argc, char **argv) {
+    if (argc > 1 && strcmp(argv[1], "--format") == 0) {
+        return print_format(argc > 2 ? argv[2] : NULL);
+    }
     if (argc > 1 && strcmp(argv[1], "--default-input") == 0) {
         return print_default(kAudioHardwarePropertyDefaultInputDevice);
     }
